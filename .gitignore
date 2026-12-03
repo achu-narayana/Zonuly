@@ -65,3 +65,6 @@ data/paperclip.json
 
 # private interview notes, never pushed
 /interview-prep/
+
+# 2026-12-02: scripts/remote_intl_hunt.py output (public postings; regenerated on demand)
+data/remote_intl/
