@@ -4,8 +4,8 @@
 # Stage:     ENRICHMENT · WEB RESEARCH LAYER
 # Purpose:   The shapes the research layer returns.
 # Called by: jobhunter/research/__init__.py, jobhunter/research/agent.py,
-#            jobhunter/research/github.py, jobhunter/research/reddit.py, jobhunter/research/web.py,
-#            jobhunter/research/youtube.py
+#            jobhunter/research/github.py, jobhunter/research/reach.py,
+#            jobhunter/research/reddit.py, jobhunter/research/web.py, jobhunter/research/youtube.py
 # Calls:     (none)
 # Functions:
 #   class SearchResult    — One hit from a web search backend.

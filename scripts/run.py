@@ -984,7 +984,7 @@ def research_doctor() -> None:
                 typer.echo(f"         {backend}: {hint}")
     typer.echo("")
     _echo({"secrets_present": report["secrets"], "reddit": report["reddit"], "cache": report["cache"],
-           "exa_budget": report["exa_budget"]})
+           "exa_budget": report["exa_budget"], "agent_reach": report["agent_reach"]})
 
 
 # ZONULY ▸ cli entry point ▸ cli entry point ▸ run.research_web(): Semantic web search. Describe the ideal page, not keywords.

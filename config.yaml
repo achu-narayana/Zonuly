@@ -1093,6 +1093,11 @@ sources:
   freehire_opts:
     posted_within_days: 14
     max_pages: 10
+  agent_reach: true   # 2026-12-02: LinkedIn public job pages through Agent Reach, run beside the boards above (scrapers/agent_reach.py)
+  agent_reach_opts:
+    places: [remote India, Bengaluru, Hyderabad]   # remote first
+    per_query: 10
+    parallel: 2
   cutshort: false
   instahyre: false
   request_timeout: 25
@@ -1195,6 +1200,21 @@ research:
     - opencli
     youtube:
     - yt-dlp
+  # 2026-12-02 (Tejmul: "i want the how current web scrapping is working, but i also want to integrate
+  # the agent reach … it should scrape parallely"): Agent Reach runs BESIDE every path above, never
+  # instead of it (jobhunter/research/reach.py). Public routes only — linkedin/reddit pinned to
+  # public-web, github to github-api; login channels are refused in code, not here.
+  agent_reach:
+    enabled: true
+    parallel_search: true      # web.search(): `agent-reach web search` at the same time as the chain; hits merged
+    platform_read: true        # web.read(): reddit / youtube / linkedin job / github URLs through their channel first
+    timeout: 60                # per call (the CLI's own --timeout)
+    merge_wait_seconds: 30     # how long a search waits for the Agent Reach half once its own chain is done
+    min_gap_seconds: 2.0       # per channel, between calls
+    cooldown_seconds: 600      # after 3 failures in a row
+    rate_limit_cooldown_seconds: 3600
+    cache_hours: 24
+    workers: 4
 db_path: jobhunter.db
 profile_path: profile/profile.json
 resume_path: profile/resume.pdf

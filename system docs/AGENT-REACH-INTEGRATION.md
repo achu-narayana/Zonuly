@@ -70,6 +70,28 @@ Instagram. They are cookie-backed, region-specific, or irrelevant to an India/re
 job hunt. Adding one later is a row in `DEFAULT_ROUTES` plus a module — the routing already
 supports it.
 
+### 2a. Agent Reach as a parallel scraping channel (2026-12-02)
+
+Tejmul: *"i want the how current web scrapping is working, but i also want to integrate the agent
+reach for web scrapping, where it should scrape parallely"*. Agent Reach 1.6 has a single JSON CLI
+(`agent-reach <channel> <action>`), and `jobhunter/research/reach.py` calls it — **beside** every
+path above, never instead of it:
+
+| Where | What runs in parallel | Switch (`config.yaml`) |
+| --- | --- | --- |
+| `research.web.search()` | `agent-reach web search` in a thread while the jina-ddg → startpage → exa-mcp chain runs; hits merged, deduplicated by URL, `backend` reads e.g. `jina-ddg+agent-reach` | `research.agent_reach.parallel_search` |
+| `research.web.read()` | Reddit / YouTube / LinkedIn-job / GitHub URLs read by their own channel first; every other URL keeps the old chain | `research.agent_reach.platform_read` |
+| `pipeline.scrape` | `scrapers/agent_reach.py` (source `agent-reach-linkedin`): LinkedIn public job pages, role × place, in the registry with every other board | `sources.agent_reach`, `sources.agent_reach_opts` |
+| `interviews.scrape()` | Reddit + YouTube "<company> interview experience" (free) while the Apify actors (paid) run | follows `research.agent_reach.enabled` |
+
+**The allowlist (`reach.POLICY`) is enforced in code.** linkedin and reddit are pinned to
+`--backend public-web`, github to `--backend github-api` (the `gh` backend is the user's own
+account); youtube `transcribe` (paid Whisper) and every login-only channel — twitter, facebook,
+instagram, boss, xiaohongshu, xueqiu, bilibili — raise `reach.Refused` before a process starts.
+Per channel: a minimum gap, a cooldown after three failures, an hour's rest on a rate limit, a 24 h
+cache (`research_cache`, kind `reach`) and a `channel_hour` row (`agent-reach:<channel>`).
+Tests: `tests/test_agent_reach.py`; `tests/conftest.py` switches Agent Reach off for every other test.
+
 ---
 
 ## 3. Where it lives in ZoNuLy

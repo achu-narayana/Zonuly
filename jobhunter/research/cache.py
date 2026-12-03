@@ -4,7 +4,8 @@
 # Stage:     ENRICHMENT · WEB RESEARCH LAYER
 # Purpose:   A TTL cache for acquired pages and search results, in the same SQLite file.
 # Called by: jobhunter/contacts/team_people.py, jobhunter/research/__init__.py,
-#            jobhunter/research/github.py, jobhunter/research/reddit.py, jobhunter/research/web.py,
+#            jobhunter/research/github.py, jobhunter/research/reach.py,
+#            jobhunter/research/reddit.py, jobhunter/research/web.py,
 #            jobhunter/research/x_search.py, jobhunter/research/youtube.py, scripts/run.py
 # Calls:     jobhunter/__init__.py, jobhunter/db.py
 # Functions:

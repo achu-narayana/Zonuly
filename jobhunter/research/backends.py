@@ -5,9 +5,10 @@
 # Purpose:   Backend routing — Agent Reach's contract, JobHunter's plumbing.
 # Called by: jobhunter/api.py, jobhunter/audit.py, jobhunter/contacts/github_miner.py,
 #            jobhunter/contacts/public_mentions.py, jobhunter/research/__init__.py,
-#            jobhunter/research/github.py, jobhunter/research/reddit.py, jobhunter/research/web.py,
+#            jobhunter/research/github.py, jobhunter/research/reach.py,
+#            jobhunter/research/reddit.py, jobhunter/research/web.py,
 #            jobhunter/research/youtube.py, jobhunter/ways_in.py
-# Calls:     jobhunter/__init__.py
+# Calls:     jobhunter/__init__.py, jobhunter/research/reach.py
 # Functions:
 #   secret()       — First non-empty environment value among `names`. Never logged, never echoed.
 #   has_secret()   — True when any of the named secrets (environment variables) is set.
@@ -335,6 +336,17 @@ HINTS = {
 }
 
 
+# ZONULY ▸ data ingestion · lock ▸ enrichment · web research layer ▸ backends._reach_status(): Agent Reach's own status block (imported late: reach imports this module).
+def _reach_status() -> dict:
+    """Agent Reach's own status block (imported late: reach imports this module)."""
+    try:
+        from jobhunter.research import reach
+
+        return reach.status()
+    except Exception as e:  # noqa: BLE001 — the doctor must always answer
+        return {"installed": False, "error": str(e)[:200]}
+
+
 # ZONULY ▸ enrichment · web research layer ▸ enrichment · web research layer ▸ backends.doctor(): What this machine can actually do right now, and what would fix the rest.
 def doctor() -> dict:
     """What this machine can actually do right now, and what would fix the rest."""
@@ -361,10 +373,11 @@ def doctor() -> dict:
             "GITHUB_TOKEN": bool(github_token()),
         },
         "agent_reach": {
-            "installed": tools["agent-reach"]["status"] == "ok",
+            **_reach_status(),
             "note": (
-                "Agent Reach installs and health-checks the upstream tools; run "
-                "`agent-reach install --system` / `agent-reach doctor --json`."
+                "Agent Reach runs beside the existing scrapers (research/reach.py): parallel web "
+                "search, platform page reads, the agent_reach job source and interview reports. "
+                "`agent-reach doctor --text` shows its own channels."
             ),
         },
     }

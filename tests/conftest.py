@@ -7,6 +7,14 @@ from dataclasses import replace
 import pytest
 
 from jobhunter.outreach import inboxes
+from jobhunter.research import reach
+
+
+@pytest.fixture(autouse=True)
+def _no_agent_reach(monkeypatch):
+    """No test spawns the real `agent-reach` CLI (2026-12-02: it runs beside web.search, web.read,
+    the scraper registry and interviews once installed). A test that wants it patches it back."""
+    monkeypatch.setattr(reach, "available", lambda: False)
 
 
 @pytest.fixture(autouse=True)

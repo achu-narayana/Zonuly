@@ -152,6 +152,10 @@ cd dashboard && npm run dev           # dashboard on :3000
 is an installer + doctor for those upstream tools, **not** a library — it is not vendored, and
 nothing in `jobhunter` imports it. Setup and the full rationale:
 [system docs/AGENT-REACH-INTEGRATION.md](system%20docs/AGENT-REACH-INTEGRATION.md).
+**Since 2026-12-02 its CLI also runs in parallel with the existing scrapers** (`jobhunter/research/reach.py`,
+§2a of that doc): merged into `web.search`, platform URLs in `web.read`, the `agent_reach` job source
+(LinkedIn public jobs) and interview reports. Public routes only — `reach.POLICY` refuses every
+login channel; do not add one.
 
 ```
 python scripts/run.py research doctor                  # which channels are live + how to fix the rest

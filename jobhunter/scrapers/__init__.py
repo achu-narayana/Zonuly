@@ -4,11 +4,11 @@
 # Stage:     SCRAPING · DATA INGESTION · SCRAPER REGISTRY
 # Purpose:   Scraper registry. Every module exposes `async fetch(http, companies) -> list[RawJob]`.
 # Called by: jobhunter/onboard.py, jobhunter/pipeline.py
-# Calls:     jobhunter/scrapers/ashby.py, jobhunter/scrapers/freehire.py,
-#            jobhunter/scrapers/greenhouse.py, jobhunter/scrapers/himalayas.py,
-#            jobhunter/scrapers/hn_hiring.py, jobhunter/scrapers/lever.py,
-#            jobhunter/scrapers/remoteok.py, jobhunter/scrapers/wellfound.py,
-#            jobhunter/scrapers/wwr.py, jobhunter/scrapers/yc.py
+# Calls:     jobhunter/scrapers/agent_reach.py, jobhunter/scrapers/ashby.py,
+#            jobhunter/scrapers/freehire.py, jobhunter/scrapers/greenhouse.py,
+#            jobhunter/scrapers/himalayas.py, jobhunter/scrapers/hn_hiring.py,
+#            jobhunter/scrapers/lever.py, jobhunter/scrapers/remoteok.py,
+#            jobhunter/scrapers/wellfound.py, jobhunter/scrapers/wwr.py, jobhunter/scrapers/yc.py
 # Functions:
 #   get_fetcher() — Look up a scraper by name in the registry and return its fetch function, or None.
 # ── end of code map ──
@@ -35,6 +35,7 @@ REGISTRY: dict[str, str] = {
     "yc": "jobhunter.scrapers.yc",
     "wellfound": "jobhunter.scrapers.wellfound",
     "freehire": "jobhunter.scrapers.freehire",
+    "agent_reach": "jobhunter.scrapers.agent_reach",   # 2026-12-02: LinkedIn public jobs via Agent Reach, beside the rest
     "cutshort": "jobhunter.scrapers.cutshort",
     "instahyre": "jobhunter.scrapers.instahyre",
 }

@@ -5,7 +5,8 @@
 # Purpose:   Normalization: relevance filters, dedup fingerprints, and salary -> INR LPA.
 # Called by: jobhunter/confidence.py, jobhunter/db.py, jobhunter/india_jobs.py,
 #            jobhunter/matcher.py, jobhunter/network.py, jobhunter/pipeline.py,
-#            jobhunter/remote.py, jobhunter/scrapers/india_jobs.py, jobhunter/targeting.py
+#            jobhunter/remote.py, jobhunter/scrapers/agent_reach.py,
+#            jobhunter/scrapers/india_jobs.py, jobhunter/targeting.py
 # Calls:     jobhunter/__init__.py, jobhunter/llm.py
 # Functions:
 #   is_internship()          — Does this posting describe an internship rather than a full-time role?
@@ -68,12 +69,14 @@ _INDIA_OK = re.compile(r"\b(bengaluru|bangalore|hyderabad|secunderabad)\b", re.I
 _ROLE_WORDS = re.compile(
     r"\b(engineer|engineering|developer|programmer|sde|swe|scientist|architect|"
     r"ml|ai|llm|genai|nlp|research|backend|back[- ]end|full[- ]?stack|platform|"
-    r"infrastructure|founding|sdet|devops|sre)\b",
+    r"infrastructure|founding|sdet|devops|sre|member of technical staff|mts)\b",
     re.I,
 )
 # senior-only / non-engineering / wrong-discipline titles a new grad shouldn't chase
 _TITLE_EXCLUDE = re.compile(
-    r"\b(director|vp|vice president|head of|chief|principal|staff|distinguished|fellow|"
+    # "(?<!technical )staff": Staff Engineer is senior, "Member of Technical Staff" is the normal
+    # engineer title at AI labs (2026-12-03: Cohere, Runway, Clera, Inferact were being dropped)
+    r"\b(director|vp|vice president|head of|chief|principal|(?<!technical )staff|distinguished|fellow|"
     r"manager|lead engineer|engineering manager|em\b|"
     r"sales|marketing|recruit|hr\b|people ops|finance|account|legal|counsel|"
     r"designer|design|ux|ui designer|content|writer|copywriter|"

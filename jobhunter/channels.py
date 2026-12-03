@@ -4,7 +4,8 @@
 # Stage:     MONITORING · CHANNEL HEALTH
 # Purpose:   Channel health — is each research channel actually answering, hour by hour?
 # Called by: jobhunter/audit.py, jobhunter/contacts/affiliation.py,
-#            jobhunter/contacts/github_miner.py, jobhunter/india_jobs.py, jobhunter/research/web.py
+#            jobhunter/contacts/github_miner.py, jobhunter/india_jobs.py,
+#            jobhunter/research/reach.py, jobhunter/research/web.py
 # Calls:     jobhunter/db.py
 # Functions:
 #   record()  — One call on one channel. Never raises.

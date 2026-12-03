@@ -15,7 +15,7 @@
 #            jobhunter/tick.py, scripts/run.py
 # Calls:     jobhunter/__init__.py, jobhunter/channels.py, jobhunter/db.py,
 #            jobhunter/research/backends.py, jobhunter/research/cache.py,
-#            jobhunter/research/models.py, jobhunter/scrapers/base.py
+#            jobhunter/research/models.py, jobhunter/research/reach.py, jobhunter/scrapers/base.py
 # Functions:
 #   scrapedo_budget()     — {monthly_left, daily_left}. Everything 0 without a token.
 #   fetch_html_scrapedo() — Raw HTML through scrape.do (for parsers that need the markup, e.g. levels.fyi).
@@ -57,7 +57,7 @@ from urllib.parse import urlparse
 import httpx
 
 from jobhunter import CONFIG, channels
-from jobhunter.research import backends, cache
+from jobhunter.research import backends, cache, reach
 from jobhunter.research.models import Page, SearchResult
 from jobhunter.scrapers.base import html_to_text
 
@@ -370,7 +370,7 @@ def _exa_mcp_call(tool: str, args: dict, timeout: int) -> str | None:
 
 #: The free search backends — what an hourly job may use without spending money. Three
 #: independent engines, so one rate limit or bot check no longer takes search down.
-KEYLESS: tuple[str, ...] = ("jina-ddg", "jina-startpage", "exa-mcp")
+KEYLESS: tuple[str, ...] = ("jina-ddg", "jina-startpage", "exa-mcp", "agent-reach")
 
 _JDDG_GAP_S = float(RESEARCH.get("jina_ddg_min_gap_seconds", 3.5))   # Jina keyless ≈ 20/min
 _jina_last = 0.0
@@ -605,6 +605,15 @@ def search(
     tried: list[str] = []
     _errors.clear()
     timeout = timeout or backends.TIMEOUT
+    # 2026-12-02: Agent Reach's web search runs at the same time as the chain below, and its hits
+    # are merged in (research/reach.py). It answers no category / date / domain filter, so it sits
+    # those out rather than answering a different question.
+    reach_job = None
+    if (reach.PARALLEL_SEARCH and reach.available() and not (category or days or include_domains)
+            and (only is None or "agent-reach" in only) and not reach.cooling("web")):
+        reach_job = reach.POOL.submit(reach.web_search, query, limit, timeout=min(timeout, reach.TIMEOUT))
+    found: list[SearchResult] = []
+    found_by: str | None = None
     for backend in backends.candidates("web_search"):
         if only and backend not in only:
             continue
@@ -627,17 +636,29 @@ def search(
             results = _exa_api_search(query, limit, timeout, category=category, days=days,
                                       include_domains=include_domains)
         if results:
-            out = {
-                "query": query,
-                "backend": backend,
-                "tried": tried,
-                "category": category,
-                "days": days,
-                "include_domains": include_domains,
-                "results": [r.as_dict() for r in results[:limit]],
-            }
-            cache.put("search", query, out, backend=backend, **params)
-            return out
+            found, found_by = results[:limit], backend
+            break
+
+    extra = _reach_hits(reach_job)
+    if extra:
+        tried.append("agent-reach")
+        seen = {_url_key(r.url) for r in found}
+        added = [r for r in extra if _url_key(r.url) not in seen][:limit]
+        found = found + added
+        found_by = f"{found_by}+agent-reach" if found_by and added else (found_by or "agent-reach")
+
+    if found:
+        out = {
+            "query": query,
+            "backend": found_by,
+            "tried": tried,
+            "category": category,
+            "days": days,
+            "include_domains": include_domains,
+            "results": [r.as_dict() for r in found],
+        }
+        cache.put("search", query, out, backend=found_by or "", **params)
+        return out
 
     return {
         "query": query,
@@ -647,6 +668,28 @@ def search(
         "error": "; ".join(_errors) or "no web-search backend returned results",
         "hint": backends.HINTS.get("exa-mcp", ""),
     }
+
+
+_REACH_WAIT_S = float(((RESEARCH.get("agent_reach") or {}).get("merge_wait_seconds", 30)))
+
+
+# ZONULY ▸ enrichment · web research layer ▸ enrichment · web research layer ▸ web._url_key(): A URL reduced for de-duplication: no scheme, no www., no query/fragment, no trailing slash.
+def _url_key(url: str) -> str:
+    """A URL reduced for de-duplication: no scheme, no www., no query/fragment, no trailing slash."""
+    u = re.sub(r"(?i)^https?://(www\.)?", "", (url or "").strip())
+    return re.split(r"[?#]", u, maxsplit=1)[0].rstrip("/").lower()
+
+
+# ZONULY ▸ enrichment · web research layer ▸ enrichment · web research layer ▸ web._reach_hits(): The Agent Reach search running beside this one: its hits, or [] if it failed or is too slow.
+def _reach_hits(job) -> list[SearchResult]:
+    """The Agent Reach search running beside this one: its hits, or [] if it failed or is too slow."""
+    if job is None:
+        return []
+    try:
+        return job.result(timeout=_REACH_WAIT_S)
+    except Exception as e:  # noqa: BLE001 — a slow or broken extra channel never sinks the search
+        log.debug("agent-reach search skipped: %s", e)
+        return []
 
 
 # Why the last search() got nothing, per backend. Search is synchronous and
@@ -959,10 +1002,22 @@ def read(
             return hit
 
     timeout = timeout or backends.TIMEOUT
+    tried: list[str] = []
+    # 2026-12-02: a Reddit thread, YouTube video, LinkedIn job or GitHub repo is read by the Agent
+    # Reach channel built for it first (public routes only — research/reach.py); everything else,
+    # and anything that channel cannot read, goes down the usual chain.
+    if prefer is None and reach.platform_for(url):
+        tried.append("agent-reach")
+        title, text, channel = reach.read_platform(url, timeout=min(timeout, reach.TIMEOUT))
+        if text:
+            out = Page(url=url, title=title, text=text[:limit], backend=f"agent-reach:{channel}",
+                       fetched_at=datetime.now(timezone.utc), truncated=len(text) > limit).as_dict()
+            out["tried"] = tried
+            cache.put("page", url, out, backend=f"agent-reach:{channel}", max_chars=limit)
+            return out
     order = backends.candidates("page_read")
     if prefer and prefer in order:
         order.insert(0, order.pop(order.index(prefer)))
-    tried: list[str] = []
     for backend in order:
         tried.append(backend)
         text = title = None

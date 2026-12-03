@@ -4,13 +4,15 @@
 # Stage:     ENRICHMENT · INTERVIEW INFORMATION
 # Purpose:   What a company's interviews are like, for the company page (2026-10-31, Tejmul: "scrape
 # Called by: jobhunter/api.py, scripts/interviews_cynlr.py
-# Calls:     jobhunter/actors/apify_source.py, jobhunter/db.py
+# Calls:     jobhunter/actors/apify_source.py, jobhunter/db.py, jobhunter/research/reach.py
 # Functions:
-#   save_glassdoor() — Glassdoor interview reports as the candidates wrote them. Returns how many were new.
-#   save_reddit()    — Reddit posts that name the company and are about its hiring, with the comments that say
-#   add_note()       — One report, official statement or prep point read by hand from a page (a blog, the
-#   scrape()         — Glassdoor reports and Reddit threads for one company, through Apify.
-#   for_company()    — The company page's interview section: prep points, the company's own word, then every
+#   save_glassdoor()     — Glassdoor interview reports as the candidates wrote them. Returns how many were new.
+#   save_reddit()        — Reddit posts that name the company and are about its hiring, with the comments that say
+#   reach_reddit_items() — Agent Reach's public Reddit hits in the shape save_reddit reads (no comments: public-web
+#   save_youtube()       — YouTube videos about the company's interviews (Agent Reach `youtube search`, yt-dlp): the
+#   add_note()           — One report, official statement or prep point read by hand from a page (a blog, the
+#   scrape()             — Glassdoor reports and Reddit threads for one company, through Apify — and, at the same tim…
+#   for_company()        — The company page's interview section: prep points, the company's own word, then every
 # ── end of code map ──
 
 """What a company's interviews are like, for the company page (2026-10-31, Tejmul: "scrape
@@ -38,6 +40,7 @@ from sqlmodel import col, select
 
 from jobhunter.actors import apify_source
 from jobhunter.db import Company, InterviewNote, get_session, init_db, utcnow
+from jobhunter.research import reach
 
 log = logging.getLogger(__name__)
 
@@ -150,6 +153,44 @@ def save_reddit(company_id: int, name: str, items: list[dict]) -> int:
     return added
 
 
+_REDDIT_ID = re.compile(r"/comments/([a-z0-9]+)", re.I)
+_YT_ID = re.compile(r"(?:v=|youtu\.be/)([\w-]{6,})")
+
+
+# ZONULY ▸ reddit ▸ enrichment · interview information ▸ interviews.reach_reddit_items(): Agent Reach's public Reddit hits in the shape save_reddit reads (no comments: public-web
+def reach_reddit_items(items: list[dict]) -> list[dict]:
+    """Agent Reach's public Reddit hits in the shape save_reddit reads (no comments: public-web
+    returns the post, not the thread)."""
+    out = []
+    for it in items:
+        url = it.get("url") or ""
+        m = _REDDIT_ID.search(url)
+        out.append({"id": m.group(1) if m else url, "url": url, "title": it.get("title") or "",
+                    "body": it.get("text") or "", "comments": [], "createdAt": it.get("published_at")})
+    return out
+
+
+# ZONULY ▸ youtube ▸ enrichment · interview information ▸ interviews.save_youtube(): YouTube videos about the company's interviews (Agent Reach `youtube search`, yt-dlp): the
+def save_youtube(company_id: int, name: str, items: list[dict]) -> int:
+    """YouTube videos about the company's interviews (Agent Reach `youtube search`, yt-dlp): the
+    company named in the title, and the title or description about hiring. Returns how many were new."""
+    added = 0
+    key = name.lower()
+    with get_session() as s:
+        for it in items:
+            title, text, url = it.get("title") or "", it.get("text") or "", it.get("url") or ""
+            if key not in title.lower() or not _ABOUT.search(title + " " + text):
+                continue
+            m = _YT_ID.search(url)
+            added += _upsert(
+                s, company_id, "youtube", m.group(1) if m else url, kind="report",
+                url=url, title=title.strip(), body=text.strip()[:4000],
+                reported_at=_when(it.get("published_at")),
+            )
+        s.commit()
+    return added
+
+
 # ZONULY ▸ enrichment · interview information ▸ enrichment · interview information ▸ interviews.add_note(): One report, official statement or prep point read by hand from a page (a blog, the
 def add_note(company_id: int, *, kind: str, source: str, source_id: str, body: str, **fields) -> bool:
     """One report, official statement or prep point read by hand from a page (a blog, the
@@ -160,15 +201,19 @@ def add_note(company_id: int, *, kind: str, source: str, source_id: str, body: s
     return new
 
 
-# ZONULY ▸ apify scraping · apify people search · reddit · scraping ▸ enrichment · interview information ▸ interviews.scrape(): Glassdoor reports and Reddit threads for one company, through Apify.
+# ZONULY ▸ apify scraping · apify people search · reddit · scraping ▸ enrichment · interview information ▸ interviews.scrape(): Glassdoor reports and Reddit threads for one company, through Apify — and, at the same time,
 def scrape(company_id: int, *, glassdoor_max: int = 30, reddit_max: int = 40) -> dict:
-    """Glassdoor reports and Reddit threads for one company, through Apify."""
+    """Glassdoor reports and Reddit threads for one company, through Apify — and, at the same time,
+    Reddit and YouTube through Agent Reach (free, public routes only; 2026-12-02)."""
     init_db()
     with get_session() as s:
         company = s.get(Company, company_id)
     if company is None:
         return {"error": f"no company {company_id}"}
     out: dict = {"company": company.name, "glassdoor": 0, "reddit": 0}
+    q = f"{company.name} interview experience"
+    side = ({"reddit": reach.submit("reddit", "search", q, limit=reddit_max),
+             "youtube": reach.submit("youtube", "search", q, limit=10)} if reach.available() else {})
     gid, _ = _glassdoor_id(company.name)
     out["glassdoor_id"] = gid
     if gid:
@@ -182,6 +227,18 @@ def scrape(company_id: int, *, glassdoor_max: int = 30, reddit_max: int = 40) ->
                  "searchPosts": True, "skipCommunity": True},
         per_item=0.0025, start_fee=0.0, max_items=reddit_max, label=LABEL)
     out["reddit"] = save_reddit(company_id, company.name, r["items"]) if "items" in r else r["error"]
+    for kind, job in side.items():
+        try:
+            res = job.result(timeout=reach.TIMEOUT + 60)
+        except Exception as e:  # noqa: BLE001 — the free side channel never sinks the paid one
+            out[f"agent_reach_{kind}"] = str(e)[:200]
+            continue
+        if not res["ok"]:
+            out[f"agent_reach_{kind}"] = res.get("error")
+        elif kind == "reddit":
+            out["agent_reach_reddit"] = save_reddit(company_id, company.name, reach_reddit_items(res["items"]))
+        else:
+            out["agent_reach_youtube"] = save_youtube(company_id, company.name, res["items"])
     log.info("interviews: %s", out)
     return out
 
