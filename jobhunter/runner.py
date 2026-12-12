@@ -59,6 +59,9 @@ STANDBY = ROOT / "data" / "standby"
 NIGHTLY = STANDBY / "jobhunter-vm-latest.db.zst"
 LOCK = ROOT / "data" / "runner.lock"
 LOG = ROOT / "logs" / "runner.log"
+# the agents' stdout/stderr: a file launchd creates itself. launchd refuses (exit 78, EX_CONFIG, before the program
+# starts) to open a log another app created, as runner.log was, made from a terminal (2026-12-13)
+AGENT_LOG = ROOT / "logs" / "runner-agent.log"
 
 VM_NAME = (_R.get("vm") or {}).get("name", "zonuly")
 SSH_HOST = (_R.get("vm") or {}).get("ssh_host", "zonuly")
@@ -565,8 +568,7 @@ def install_agents(*, dry_run: bool = False) -> dict:
     logs = ROOT / "logs"
     env = {"PATH": f"{Path.home()}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin", "HOME": str(Path.home())}
     hh, mm = (int(x) for x in str(_R.get("pull_at", "01:30")).split(":"))
-    # started through caffeinate, as every schedule job is (schedule._plist): launchd refused to spawn the venv's
-    # python directly (exit 78, EX_CONFIG, 2026-12-13), and a pass then also keeps the Mac awake while it runs
+    # started through caffeinate, as every schedule job is (schedule._plist): a pass keeps the Mac awake while it runs
     run = ["/usr/bin/caffeinate", "-i", "-s", PYTHON, str(ROOT / "scripts" / "run.py"), "runner"]
     plists = {
         WATCH_LABEL: {"Label": WATCH_LABEL, "ProgramArguments": [*run, "watch"],
@@ -577,7 +579,7 @@ def install_agents(*, dry_run: bool = False) -> dict:
     out = {}
     for label, p in plists.items():
         p.update({"WorkingDirectory": str(ROOT), "EnvironmentVariables": env, "ProcessType": "Background",
-                  "StandardOutPath": str(logs / "runner.log"), "StandardErrorPath": str(logs / "runner.log")})
+                  "StandardOutPath": str(AGENT_LOG), "StandardErrorPath": str(AGENT_LOG)})
         path = agents / f"{label}.plist"
         out[label] = str(path)
         if dry_run:
