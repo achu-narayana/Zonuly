@@ -279,10 +279,18 @@ def _plist(name: str, spec: dict, shift_min: int) -> dict:
     }
 
 
-def install(names: list[str], *, dry_run: bool = False) -> dict:
-    """Write and (re)load the LaunchAgents of the named, enabled jobs. Nothing else is touched."""
+def install(names: list[str], *, dry_run: bool = False, force: bool = False) -> dict:
+    """Write and (re)load the LaunchAgents of the named, enabled jobs. Nothing else is touched.
+    Refused while the runner lease says the VM runs the schedule (jobhunter/runner.py): one machine at a time.
+    force=True is the takeover's own call, made after it has moved the lease to the Mac."""
     if sys.platform != "darwin":
         return {"error": "launchd is macOS-only — run `run.py schedule run <job>` from the host's scheduler"}
+    if not dry_run and not force:
+        from jobhunter import runner
+
+        if runner.cached() == "vm":
+            return {"error": "the runner lease says the Oracle VM runs the schedule — the Mac stays off. "
+                             "`run.py runner status` shows why; `run.py runner takeover --yes` moves it here"}
     shift = _ist_offset_minutes()
     agents = Path.home() / "Library" / "LaunchAgents"
     out = {}
@@ -338,6 +346,9 @@ VM_JOBS: dict[str, dict] = {
                       "log": "backup-verify"},
 }
 _DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+#: every scheduled unit runs only while the runner lease names the VM (2026-12-13, jobhunter/runner.py): after the
+#: Mac takes over, a VM started again must not run on its old database. ExecCondition: a refusal skips, not fails.
+RUNNER_GUARD_SCRIPT = "deploy/oracle/runner-guard.sh"
 
 
 def unit_name(job: str) -> str:
@@ -375,6 +386,7 @@ def systemd_units(name: str, spec: dict, *, user: str, home: str, shift_min: int
            f"Environment=PATH={home}/.local/bin:/usr/local/bin:/usr/bin:/bin", "Environment=PYTHONUNBUFFERED=1",
            f"Environment={SENDING_OFF}",
            f"StandardOutput=append:{log_file}", f"StandardError=append:{log_file}"]
+    svc.append(f"ExecCondition={ROOT / RUNNER_GUARD_SCRIPT}")
     svc.append(SENDING_GUARD)
     if spec.get("keep_alive"):
         svc += ["Type=simple", f"ExecStart={cmd}", "Restart=always",
