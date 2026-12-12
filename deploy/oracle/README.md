@@ -92,12 +92,12 @@ is optional: the VM's rule, the security list rule, and the scan from outside.
 - **Tailscale (recommended, free Personal plan):** install the Tailscale app on the Mac and sign in. Then
   `ssh zonuly 'sudo /opt/zonuly/deploy/oracle/lockdown-ssh.sh tailscale'`, open the login URL it prints, and point the
   `HostName` in `~/.ssh/config` at the tailnet address it prints. Reconnect over Tailscale, then run
-  `sudo /opt/zonuly/deploy/oracle/lockdown-ssh.sh close`. It refuses unless all of these hold: your session reached the
+  `sudo --preserve-env=SSH_CONNECTION /opt/zonuly/deploy/oracle/lockdown-ssh.sh close` (sudo drops `SSH_CONNECTION`, which the check reads). It refuses unless all of these hold: your session reached the
   VM's own tailnet address, it came from 100.64.0.0/10 (Tailscale's range, not just any `100.*`), and `tailscale whois`
   knows that address as a peer. So it can't lock you out. Then **delete the 22/tcp ingress rule from the VCN security
   list** (Networking → VCN → Security Lists → Default → Ingress Rules). Tailscale needs no ingress rule: it connects
   outbound. The SSH tunnel to the API (§7) uses the tailnet address.
-- **Without Tailscale:** `sudo /opt/zonuly/deploy/oracle/lockdown-ssh.sh allow <your IP>`. Then **change the security
+- **Without Tailscale:** `sudo --preserve-env=SSH_CONNECTION /opt/zonuly/deploy/oracle/lockdown-ssh.sh allow <your IP>`. Then **change the security
   list's 22/tcp source to `<your IP>/32`**. Home connections in India often change address, and then you'd need the
   break-glass route.
 - **Check from outside (required, after the security list change):** on the Mac,

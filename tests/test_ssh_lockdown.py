@@ -113,3 +113,39 @@ def test_the_outside_scan_tells_open_from_shut():
         assert S.main(["127.0.0.1", "--ports", str(shut_port), "--timeout", "1"]) == 0
     finally:
         srv.close()
+
+
+# Oracle's real rules.v6 on the Canonical Ubuntu 24.04 image (2026-12-13): policies only, no INPUT rules.
+OCI_V6_EMPTY = """# CLOUD_IMG: This file was created/modified by the Cloud Image build process
+# iptables configuration for Oracle Cloud Infrastructure
+
+*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+COMMIT
+"""
+
+
+@pytest.mark.parametrize("mode,ip", [("tailscale", None), ("allow", "203.0.113.7"), ("open", None)])
+def test_a_rules_file_with_no_input_rules_is_left_as_it_is(mode, ip):
+    """The first real lockdown stopped on this file; there is nothing in it to narrow."""
+    assert R.rewrite(OCI_V6_EMPTY, mode, ip, v6=True) == OCI_V6_EMPTY
+
+
+def test_input_rules_without_ssh_or_reject_still_stop_the_rewrite():
+    odd = OCI_V6_EMPTY.replace("COMMIT", "-A INPUT -i lo -j ACCEPT\nCOMMIT")
+    with pytest.raises(SystemExit):
+        R.rewrite(odd, "tailscale")
+
+
+def test_close_and_allow_say_how_to_keep_ssh_connection_through_sudo():
+    """sudo drops SSH_CONNECTION, so `sudo lockdown-ssh.sh close` always refused (2026-12-13)."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "deploy" / "oracle"
+    script = (root / "lockdown-ssh.sh").read_text()
+    assert script.count("--preserve-env=SSH_CONNECTION $0") == 2          # close and allow both explain it
+    readme = (root / "README.md").read_text()
+    assert "sudo --preserve-env=SSH_CONNECTION /opt/zonuly/deploy/oracle/lockdown-ssh.sh close" in readme
+    assert "sudo /opt/zonuly/deploy/oracle/lockdown-ssh.sh close" not in readme

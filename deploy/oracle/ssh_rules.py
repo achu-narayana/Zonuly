@@ -59,7 +59,13 @@ def rewrite(text: str, mode: str, ip: str | None = None, v6: bool = False) -> st
             placed = True
         out.append(line)
     if rule and not placed:
-        raise SystemExit("no INPUT chain found in the rules file — is this Oracle's Ubuntu image?")
+        if not any(line.startswith("-A INPUT") for line in text.splitlines()):
+            # Oracle's rules.v6 has no INPUT rules at all (policy ACCEPT, and the VM has no public IPv6): there is
+            # no SSH rule to narrow and no REJECT to put one before, so the file is left exactly as it is
+            # (2026-12-13, the first real lockdown stopped here).
+            sys.stderr.write("no INPUT rules in this file (nothing to narrow) — left unchanged\n")
+            return text if text.endswith("\n") else text + "\n"
+        raise SystemExit("no SSH rule and no REJECT in the INPUT chain — is this Oracle's Ubuntu image?")
     return "\n".join(out) + "\n"
 
 
