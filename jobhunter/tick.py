@@ -350,9 +350,11 @@ def poll_replies() -> dict:
     from jobhunter.db import get_session, set_setting
 
     try:
-        from jobhunter.outreach import tracker
+        from jobhunter.outreach import gmail, tracker
 
-        out = tracker.poll()
+        # 2026-12-13: the Oracle VM holds no Gmail password by his choice ("No Gmail on the VM"), so the step
+        # is a skip there, not a failure every 30 minutes; a machine WITH credentials still fails loudly
+        out = tracker.poll() if gmail.configured() else {"skipped": "no Gmail credentials on this machine"}
     except Exception as e:  # noqa: BLE001 — a mailbox problem must not end the tick
         log.warning("reply poll failed: %s", e)
         out = {"error": f"{type(e).__name__}: {str(e)[:200]}"}

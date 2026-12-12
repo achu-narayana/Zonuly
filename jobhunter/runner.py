@@ -565,10 +565,13 @@ def install_agents(*, dry_run: bool = False) -> dict:
     logs = ROOT / "logs"
     env = {"PATH": f"{Path.home()}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin", "HOME": str(Path.home())}
     hh, mm = (int(x) for x in str(_R.get("pull_at", "01:30")).split(":"))
+    # started through caffeinate, as every schedule job is (schedule._plist): launchd refused to spawn the venv's
+    # python directly (exit 78, EX_CONFIG, 2026-12-13), and a pass then also keeps the Mac awake while it runs
+    run = ["/usr/bin/caffeinate", "-i", "-s", PYTHON, str(ROOT / "scripts" / "run.py"), "runner"]
     plists = {
-        WATCH_LABEL: {"Label": WATCH_LABEL, "ProgramArguments": [PYTHON, str(ROOT / "scripts/run.py"), "runner", "watch"],
+        WATCH_LABEL: {"Label": WATCH_LABEL, "ProgramArguments": [*run, "watch"],
                       "StartInterval": int(_R.get("watch_minutes", 15)) * 60, "RunAtLoad": True},
-        PULL_LABEL: {"Label": PULL_LABEL, "ProgramArguments": [PYTHON, str(ROOT / "scripts/run.py"), "runner", "pull"],
+        PULL_LABEL: {"Label": PULL_LABEL, "ProgramArguments": [*run, "pull"],
                      "StartCalendarInterval": {"Hour": hh, "Minute": mm}, "RunAtLoad": False},
     }
     out = {}
