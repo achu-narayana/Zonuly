@@ -1364,6 +1364,23 @@ freshness:
   dead_after_failures: 3           # a board that never answered, after this many tries
   max_role_age_days: 60            # CSV + Today's 10 never offer a role posted longer ago
   new_today_hours: 24
+# 2026-12-13 (Tejmul, cutover day): "First, the VMs run 24/7 … If it stops, then turn it on. Otherwise, if there is
+# any chance that we have to pay for a VM, then shift to Mac again" + "In one place, we should have the data".
+# jobhunter/runner.py: one lease (runner.json on the zonuly-data release) names the machine that runs the schedule;
+# the VM's units skip themselves when it names the Mac; the Mac's watchdog restarts a stopped VM and takes over on
+# any cost or a long outage. Never Pay As You Go.
+runner:
+  primary: vm
+  lease: {repo: Tejmul/zonuly-data, tag: public-data, asset: runner.json}
+  vm: {name: zonuly, ssh_host: zonuly, db_path: /var/lib/zonuly/jobhunter.db, code: /opt/zonuly}
+  watch_minutes: 15            # the Mac's watchdog pass
+  restart_gap_minutes: 10      # between two start requests for a stopped VM
+  reboot_after_minutes: 30     # running but silent (Healthchecks down) this long -> one soft reboot
+  takeover_after_minutes: 120  # still down / silent this long -> the Mac takes over
+  healthchecks_check: tick.free
+  healthchecks_key_file: ~/zonuly-hc-api.txt   # a READ-ONLY Healthchecks API key; without it silence is not judged
+  pull_at: "01:30"             # the VM's 00:30 backup copied to data/standby/ (Mac local time)
+
 schedule:
   timezone: Asia/Kolkata
   always_loaded: [com.zonuly.awake]     # caffeinate -i -s, keeps the Mac awake on mains power

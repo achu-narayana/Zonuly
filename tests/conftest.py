@@ -97,3 +97,19 @@ def _no_live_public_instance(monkeypatch):
     from jobhunter import fresh_publish
 
     monkeypatch.setattr(fresh_publish, "PUBLIC_API", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_runner_lease(monkeypatch, tmp_path):
+    """No test reads or writes the real runner lease, state or standby copies (2026-12-13, jobhunter/runner.py):
+    the lease decides which machine runs the schedule, and schedule.install refuses while it says "vm"."""
+    from jobhunter import runner
+
+    base = tmp_path / "runner"
+    monkeypatch.setattr(runner, "LEASE_CACHE", base / "runner-lease.json")
+    monkeypatch.setattr(runner, "STATE", base / "runner-state.json")
+    monkeypatch.setattr(runner, "STANDBY", base / "standby")
+    monkeypatch.setattr(runner, "NIGHTLY", base / "standby" / "jobhunter-vm-latest.db.zst")
+    monkeypatch.setattr(runner, "LOCK", base / "runner.lock")
+    monkeypatch.setattr(runner, "LOG", base / "runner.log")
+    monkeypatch.setattr(runner, "HC_KEY_FILE", base / "no-hc-key.txt")

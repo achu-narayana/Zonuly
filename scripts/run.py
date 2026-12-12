@@ -334,6 +334,81 @@ def backup_cmd() -> None:
     _echo(backup.run())
 
 
+runner_app = typer.Typer(add_completion=False, help="Which machine runs the schedule: the Oracle VM (primary) or "
+                         "the Mac (standby) — one lease, one database (jobhunter/runner.py)")
+app.add_typer(runner_app, name="runner")
+
+
+@runner_app.command("status")
+def runner_status() -> None:
+    """The lease, Oracle's view of the VM, this month's cost, Healthchecks, the nightly copy."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.status())
+
+
+@runner_app.command("watch")
+def runner_watch() -> None:
+    """One watchdog pass (the Mac's launchd job, every 15 min): restart a stopped VM; take over on a cost or a
+    long outage."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.watch())
+
+
+@runner_app.command("pull")
+def runner_pull() -> None:
+    """Copy the VM's newest nightly backup to data/standby/ (one file): the takeover's starting point."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.pull_nightly())
+
+
+@runner_app.command("lease")
+def runner_lease(active: str = typer.Argument(..., help="vm or mac"),
+                 reason: str = typer.Option("set by hand", "--reason")) -> None:
+    """Publish the lease by hand (the first time, or to fix it). It does not move the database: use takeover /
+    handback for that."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.write_lease(active, reason))
+
+
+@runner_app.command("takeover")
+def runner_takeover(reason: str = typer.Option("by hand", "--reason"), yes: bool = typer.Option(False, "--yes"),
+                    dry_run: bool = typer.Option(False, "--dry-run")) -> None:
+    """The Mac takes the schedule now: lease -> mac, the VM's database copied here, the VM stopped, the Mac's
+    jobs loaded."""
+    _setup_logging()
+    from jobhunter import runner
+
+    if not yes and not dry_run:
+        raise typer.BadParameter("this moves the schedule and the database to the Mac — add --yes (or --dry-run)")
+    _echo(runner.takeover(reason, dry_run=dry_run))
+
+
+@runner_app.command("handback")
+def runner_handback(yes: bool = typer.Option(False, "--yes")) -> None:
+    """The VM takes the schedule back: the Mac's jobs off, its database copied to the VM, lease -> vm."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.handback(yes=yes))
+
+
+@runner_app.command("install")
+def runner_install(dry_run: bool = typer.Option(False, "--dry-run")) -> None:
+    """The Mac's two standby agents: the watchdog (every 15 min) and the nightly pull."""
+    _setup_logging()
+    from jobhunter import runner
+
+    _echo(runner.install_agents(dry_run=dry_run))
+
+
 schedule_app = typer.Typer(add_completion=False, help="The timetable (config schedule:) — launchd on the Mac, systemd on the Oracle VM; one machine at a time")
 app.add_typer(schedule_app, name="schedule")
 
