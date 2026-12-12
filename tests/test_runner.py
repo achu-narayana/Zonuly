@@ -187,3 +187,24 @@ def test_swap_keeps_the_replaced_database_and_refuses_a_broken_copy(tmp_path):
 def test_handback_needs_yes_and_a_mac_lease():
     assert "error" in runner.handback()
     assert "error" in runner.handback(yes=True)          # no lease cached: nothing to hand back
+
+
+def test_agents_log_to_a_file_launchd_creates(tmp_path, monkeypatch):
+    """launchd exits 78 (EX_CONFIG) before the program starts when its StandardOutPath is a file another app
+    created (runner.log, written from a terminal): the agents get their own log, separate from runner.log."""
+    import plistlib
+    import subprocess
+
+    from jobhunter import runner
+
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(runner.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, b"", b""))
+    (tmp_path / "Library" / "LaunchAgents").mkdir(parents=True)
+    out = runner.install_agents()
+    assert set(out) == {runner.WATCH_LABEL, runner.PULL_LABEL}
+    for path in out.values():
+        p = plistlib.loads(open(path, "rb").read())
+        assert p["StandardOutPath"] == p["StandardErrorPath"] == str(runner.AGENT_LOG)
+        assert p["StandardOutPath"] != str(runner.LOG)
+        assert p["ProgramArguments"][0] == "/usr/bin/caffeinate"
