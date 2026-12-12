@@ -3,7 +3,8 @@
 # or a bastion)?"). Run as root on the VM, in this order:
 #   lockdown-ssh.sh tailscale     join your tailnet (free Personal plan; prints a login URL the first time)
 #   lockdown-ssh.sh close         ONLY from an SSH session that came in over Tailscale: the VM's firewall then accepts
-#                                 22 on tailscale0 only. Refuses otherwise, so it cannot lock you out.
+#                                 22 on tailscale0 only. Refuses otherwise, so it cannot lock you out. sudo drops
+#                                 SSH_CONNECTION, so run it as: sudo --preserve-env=SSH_CONNECTION lockdown-ssh.sh close
 #   lockdown-ssh.sh allow <ip>    the alternative without Tailscale: port 22 only from one address (yours)
 #   lockdown-ssh.sh open          undo (from the Oracle serial console, README §2a, if ever needed)
 # Then, REQUIRED in every mode: remove (Tailscale) or narrow to <ip>/32 (allow) the VCN security list's 22/tcp rule,
@@ -53,6 +54,7 @@ case "${1:-}" in
   close)
     ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
     [ -n "$ts_ip" ] || { echo "Tailscale is not up — run: $0 tailscale"; exit 1; }
+    [ -n "${SSH_CONNECTION:-}" ] || { echo "SSH_CONNECTION is empty (sudo drops it) — run: sudo --preserve-env=SSH_CONNECTION $0 close"; exit 1; }
     read -r client _ server _ <<< "${SSH_CONNECTION:-}"
     # The session must have reached the VM's own tailnet address from a tailnet address (100.64.0.0/10) …
     $RULES over-tailscale "${client:-}" "${server:-}" "$ts_ip" || {
@@ -65,6 +67,7 @@ case "${1:-}" in
     ;;
   allow)
     ip="${2:?the address to allow, e.g. 203.0.113.7}"
+    [ -n "${SSH_CONNECTION:-}" ] || { echo "SSH_CONNECTION is empty (sudo drops it) — run: sudo --preserve-env=SSH_CONNECTION $0 allow $ip"; exit 1; }
     read -r client _ <<< "${SSH_CONNECTION:-}"
     [ "${client:-}" = "$ip" ] || { echo "this session comes from ${client:-?}, not $ip — allowing $ip would cut you off"; exit 1; }
     apply allow "$ip"
