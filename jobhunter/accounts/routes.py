@@ -343,11 +343,18 @@ def set_avatar(body: AvatarBody, request: Request):
         raise HTTPException(422, str(e)) from e
     if len(data) > MAX_AVATAR_BYTES:
         raise HTTPException(422, "That picture is too large.")
+    step = "storing the picture (Stratus)"
     try:
         fid = reports.get_store().put_image(data, mime, request=request)
+        step = "keeping it on the account (ZonulyUsers)"
         p = get_store().set_avatar(email, fid, request=request)
     except StoreError as e:
-        raise HTTPException(503, "Your picture can't be saved right now, please try again in a minute.") from e
+        # 2026-12-13: the same message hid two different faults; the log and an admin get which step and why
+        log.error("accounts: avatar for %s failed at %s: %s", email, step, e)
+        msg = "Your picture can't be saved right now, please try again in a minute."
+        if reports.is_admin({"email": email}):
+            msg += f" [admin: failed at {step}: {str(e)[:240]}]"
+        raise HTTPException(503, msg) from e
     if p is None:
         raise HTTPException(404, "No account for this sign-in.")
     return p
