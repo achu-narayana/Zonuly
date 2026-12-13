@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
 const COOKIE = "zonuly_session";
-const OPEN = new Set(["/", "/login"]);
+const OPEN = new Set(["/", "/login", "/privacy", "/terms"]);   // privacy + terms: Google sign-in needs them public
 /* The operator's own cold-email pages (2026-11-12, after launch): his drafts, signed with his
    name, his sends, his calendar and his settings. The deployed site is never the operator's, so they are not
    served there; the API refuses their data too (jobhunter/access.py). */

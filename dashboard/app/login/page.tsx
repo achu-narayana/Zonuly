@@ -145,6 +145,10 @@ function LoginForm() {
 
       <p className="mt-10 text-[12px] text-ink-3">
         <Link href="/" className="hover:text-ink">← Back to the home page</Link>
+        <span className="mx-2">·</span>
+        <Link href="/terms" className="hover:text-ink">Terms</Link>
+        <span className="mx-2">·</span>
+        <Link href="/privacy" className="hover:text-ink">Privacy</Link>
       </p>
     </div>
   );
