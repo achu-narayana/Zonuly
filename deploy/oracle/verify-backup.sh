@@ -14,6 +14,9 @@ LIVE="${ZONULY_DB_PATH:?ZONULY_DB_PATH is not set}"
 cd "$(dirname "$0")/../.."
 work="$(mktemp -d "${TMPDIR:-/var/lib/zonuly}/verify.XXXXXX")"; trap 'rm -rf "$work"' EXIT
 
+# no Drive remote yet: nothing off-box to verify (2026-12-13; see backup.sh). Once it exists, no backup there fails.
+rclone listremotes 2>/dev/null | grep -qx "${REMOTE%%:*}:" || {
+  echo "verify: Drive not set up yet (no rclone remote ${REMOTE%%:*}) — nothing off-box to verify"; exit 0; }
 name="$(rclone lsf "$REMOTE" --files-only --include 'jobhunter-daily-*.db.zst' | sort | tail -1)"
 [ -n "$name" ] || { echo "verify: no backups on $REMOTE"; exit 1; }
 stamp="$(printf '%s' "$name" | sed -E 's/^jobhunter-daily-([0-9]{8})-([0-9]{2})([0-9]{2}).*/\1 \2:\3/')"

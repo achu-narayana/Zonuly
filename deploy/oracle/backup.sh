@@ -10,8 +10,10 @@ KEEP_DAYS="${ZONULY_BACKUP_KEEP_DAYS:-7}"
 cd "$(dirname "$0")/../.."
 
 command -v rclone >/dev/null || { echo "backup.sh: rclone is not installed"; exit 1; }
+# Drive not connected yet (2026-12-13: it mailed DOWN for a setup step he already knew about): the local copy is
+# made and checked by run.py backup; say so and stop here. Once the remote exists, every failure below fails the unit.
 rclone listremotes | grep -qx "${REMOTE%%:*}:" || {
-  echo "backup.sh: rclone remote ${REMOTE%%:*} is not configured — run deploy/oracle/setup-backup-remote.sh"; exit 1; }
+  echo "backup.sh: Drive not set up yet (no rclone remote ${REMOTE%%:*}) — local copy only; run deploy/oracle/setup-backup-remote.sh"; exit 0; }
 
 latest="$(ls -1t data/backups/jobhunter-daily-*.db.zst 2>/dev/null | head -1 || true)"
 [ -n "$latest" ] || { echo "backup.sh: no data/backups/jobhunter-daily-*.db.zst to upload"; exit 1; }
