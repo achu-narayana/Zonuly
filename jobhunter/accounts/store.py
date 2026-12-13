@@ -291,7 +291,13 @@ class CatalystStore:
         if row is None:
             return None
         self._call(request, "PATCH", f"/table/{TABLE}/row", json=[{"ROWID": row["ROWID"], "avatar": file_id}])
-        return _profile({**row, "avatar": file_id})
+        # read it back (2026-12-13: a user's picture was "saved" and never shown): the page is told what the table
+        # really holds, not what was asked for — a table without the column must not look like a saved picture
+        kept = self._find(request, email) or {}
+        if str(kept.get("avatar") or "") != file_id:
+            log.error("accounts: %s did not keep the avatar (no Var Char column `avatar`?)", TABLE)
+            raise StoreError(f"{TABLE} did not keep the picture: add a Var Char column `avatar` in the Catalyst console")
+        return _profile(kept)
 
     # ZONULY ▸ sign-in · auth · deployment · snapshot ▸ api · sign-in · accounts ▸ store.CatalystStore.count(): Return the number of user rows in the Catalyst Data Store table (ZCQL COUNT query).
     def count(self, request=None) -> int:

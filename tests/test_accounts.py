@@ -343,3 +343,43 @@ def test_a_store_outage_is_a_clear_503_not_a_stack_trace(monkeypatch):
 def test_sessions_last_thirty_days():
     t = tokens.session_for({"id": 1, "email": "a@b.co"})
     assert tokens.read_session(t)["exp"] - time.time() > 29 * 24 * 3600
+
+
+@pytest.mark.parametrize("table_keeps_it", [True, False])
+def test_catalyst_avatar_is_read_back_not_assumed(monkeypatch, table_keeps_it):
+    """2026-12-13: a user's picture was 'saved' and never shown — the page must be told what ZonulyUsers really
+    holds. A table that drops the write (no `avatar` column) is an error, not a saved picture."""
+    row = {"ROWID": "7", "email": "a@b.co", "name": "Ann", "provider": "email", "avatar": None}
+    patched = []
+
+    def find(self, request, email):
+        return dict(row)
+
+    def call(self, request, method, path, **kw):
+        patched.append((method, path, kw.get("json")))
+        if table_keeps_it:
+            row["avatar"] = kw["json"][0]["avatar"]
+        return {"data": []}
+
+    monkeypatch.setattr(store.CatalystStore, "_find", find)
+    monkeypatch.setattr(store.CatalystStore, "_call", call)
+    fid = "0123456789abcdef0123456789abcdef.jpg"
+    if table_keeps_it:
+        assert store.CatalystStore().set_avatar("a@b.co", fid)["avatar"] == fid
+    else:
+        with pytest.raises(store.StoreError, match="avatar"):
+            store.CatalystStore().set_avatar("a@b.co", fid)
+    assert patched[0][0] == "PATCH" and patched[0][2] == [{"ROWID": "7", "avatar": fid}]
+
+
+def test_sign_in_mail_is_an_email_safe_otp_template():
+    """2026-12-13: the code mail in the shape well-known sign-in mails share, built so Gmail cannot push it sideways."""
+    from jobhunter.accounts import mail, tokens
+
+    html, text = mail._html("580023"), mail._text("580023")
+    assert html.count("580023") == 2                         # the hidden inbox preview + the code box
+    assert 'role="presentation"' in html and "max-width:480px" in html
+    assert "margin:0 auto" not in html and "<style" not in html   # Gmail drops both
+    assert "10 minutes" in html and "10 minutes" in text and tokens.CHALLENGE_TTL == 10 * 60
+    assert "580023" in text and "Never share it" in text
+    assert mail._subject("580023") == "580023 is your ZoNuLy code"
