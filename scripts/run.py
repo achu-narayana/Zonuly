@@ -509,9 +509,16 @@ def social_x_estimate() -> None:
 
 @app.command(name="health")
 def health_cmd(as_json: bool = typer.Option(False, "--json", help="the whole verdict as JSON"),
-               probes: bool = typer.Option(True, help="also run the watchdog's live probes (stuck job, DB lock)")) -> None:
+               probes: bool = typer.Option(True, help="also run the watchdog's live probes (stuck job, DB lock)"),
+               alert: bool = typer.Option(False, "--alert", help="the hourly alarm: anything red (or a failed unit) "
+                                          "-> a Healthchecks fail ping, which emails you (alerts.py)")) -> None:
     """Is ZoNuLy healthy? Every source's verdict from scrape_run, then the pipeline checks (health.py)."""
     _setup_logging()
+    if alert:
+        from jobhunter import alerts
+
+        _echo(alerts.run())
+        return
     from jobhunter import health
     from jobhunter.db import get_session, init_db
 

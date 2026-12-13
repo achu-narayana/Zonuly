@@ -32,15 +32,20 @@ def url_for(job: str) -> str | None:
     return ((_HC.get("urls") or {}).get(job) or "").strip() or None
 
 
-def ping(job: str, what: str = "success") -> bool:
-    """Ping the job's check (start | success | fail). True when a ping went out and was accepted."""
+def ping(job: str, what: str = "success", body: str | None = None) -> bool:
+    """Ping the job's check (start | success | fail). True when a ping went out and was accepted. A body (what
+    went wrong) is posted with the ping, and Healthchecks puts it in the alert email; it keeps the first 100 kB."""
     base = url_for(job)
     if not base or what not in _SUFFIX:
         return False
     try:
         import httpx
 
-        r = httpx.get(base.rstrip("/") + _SUFFIX[what], timeout=TIMEOUT_S)
+        url = base.rstrip("/") + _SUFFIX[what]
+        if body:
+            r = httpx.post(url, content=body.encode()[:100_000], timeout=TIMEOUT_S)
+        else:
+            r = httpx.get(url, timeout=TIMEOUT_S)
         return r.status_code < 400
     except Exception as e:  # noqa: BLE001 — a ping must never fail a job
         log.debug("healthchecks ping %s/%s failed: %s", job, what, e)

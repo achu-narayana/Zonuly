@@ -335,7 +335,7 @@ SENDING_OFF = "ZONULY_SENDING_DISABLED=1"
 SENDING_GUARD = ("ExecStartPre=/bin/sh -c 'test \"$${ZONULY_SENDING_DISABLED}\" = 1 || "
                  "{ echo \"ZONULY_SENDING_DISABLED is not 1 — refusing to start\" >&2; exit 1; }'")
 #: jobs whose run pings Healthchecks itself (tick.run): no unit-level ping, or every run would ping twice
-_SELF_PINGING = {"tick.free"}
+_SELF_PINGING = {"tick.free", "health.alert"}
 #: a command run after the job succeeded (its failure fails the unit, so Healthchecks hears of it)
 POST_HOOKS = {"backup": "deploy/oracle/backup.sh"}
 #: VM-only jobs that are scripts in deploy/oracle, not run.py commands; written beside the schedule's units.
