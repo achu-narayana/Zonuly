@@ -42,9 +42,14 @@ OUT = ROOT / "data" / "public" / "demo.db"
 
 def build() -> dict:
     """scripts/make_demo_db.py --out data/public/demo.db → the stamp, sizes, or the error it exited with."""
+    from jobhunter.db import DB_PATH
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "make_demo_db.py"), "--out", str(OUT)], cwd=ROOT,
-                       capture_output=True, text=True, timeout=3000)
+    # --src is the database this process uses (ZONULY_DB_PATH on the VM, /var/lib/zonuly/jobhunter.db), not the
+    # script's default beside the code: on 2026-12-13 the VM's first publish found "no database at
+    # /opt/zonuly/jobhunter.db" and the public site stood still at 12 Dec.
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "make_demo_db.py"), "--src", str(DB_PATH),
+                        "--out", str(OUT)], cwd=ROOT, capture_output=True, text=True, timeout=3000)
     gz = OUT.with_name(OUT.name + ".gz")
     if r.returncode != 0 or not gz.exists():
         return {"built": False, "error": (r.stderr or r.stdout).strip()[-400:] or f"exit {r.returncode}"}
