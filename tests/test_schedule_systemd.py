@@ -143,3 +143,35 @@ def test_the_backup_is_restored_and_checked_every_morning_in_a_free_slot(tmp_pat
     assert schedule.on_calendar(schedule.VM_JOBS["backup.verify"]) == ["*-*-* 06:10:00"]
     taken = set().union(*(schedule._start_minutes(s) for s in schedule.JOBS.values() if s.get("enabled")))
     assert schedule._start_minutes(schedule.VM_JOBS["backup.verify"]).isdisjoint(taken)
+
+
+def _run_script(script, tmp_path, remote):
+    """Run a deploy/oracle backup script with a fake rclone that lists `remote` (or none)."""
+    import os
+    import stat
+    import subprocess
+    from pathlib import Path
+
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "rclone").write_text('#!/bin/sh\n[ "$1" = listremotes ] && { [ -n "$FAKE_REMOTE" ] && echo "$FAKE_REMOTE"; '
+                                 'exit 0; }\nexit 0\n')
+    (fake / "rclone").chmod(stat.S_IRWXU)
+    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "FAKE_REMOTE": remote, "ZONULY_DB_PATH": "/nonexistent",
+           "TMPDIR": str(tmp_path)}
+    root = Path(__file__).resolve().parents[1]
+    return subprocess.run(["bash", str(root / "deploy" / "oracle" / script)], env=env, capture_output=True, text=True)
+
+
+def test_backup_upload_without_drive_is_local_only_not_a_failure(tmp_path):
+    r = _run_script("backup.sh", tmp_path, "")
+    assert r.returncode == 0 and "Drive not set up yet" in r.stdout
+
+
+def test_backup_verify_without_drive_is_not_a_failure_but_with_drive_and_no_backup_it_is(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    r = _run_script("verify-backup.sh", tmp_path / "a", "")
+    assert r.returncode == 0 and "Drive not set up yet" in r.stdout
+    r = _run_script("verify-backup.sh", tmp_path / "b", "zdrive-crypt:")
+    assert r.returncode == 1 and "no backups on" in r.stdout
