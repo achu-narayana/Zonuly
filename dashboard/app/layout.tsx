@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Azeret_Mono, Bricolage_Grotesque, Inter_Tight } from "next/font/google";
 import "./globals.css";
-import { StaleBanner } from "@/components/stale-banner";
 import { SITE_URL } from "@/lib/public-api";
 
 // Display: a variable grotesque with actual opinions in its letterforms, used only at
@@ -71,8 +70,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: SITE_LD }} />
       </head>
       <body className="min-h-full">
-        {/* review issue 11: on every page when the data is more than a day old */}
-        <StaleBanner />
         {children}
       </body>
     </html>
