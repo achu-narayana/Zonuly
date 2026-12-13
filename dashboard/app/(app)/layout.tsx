@@ -6,6 +6,7 @@ import { Logo } from "@/components/logo";
 import { SignInGate } from "@/components/sign-in-gate";
 import { RouteTitle } from "@/components/route-title";
 import { ProblemBox } from "@/components/problem-box";
+import { StaleBanner } from "@/components/stale-banner";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -16,6 +17,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex min-h-dvh">
           <Sidebar />
           <div className="flex min-w-0 flex-1 flex-col">
+            {/* review issue 11: when the data is more than a day old (dashboard only, not the landing page) */}
+            <StaleBanner />
             <DemoBanner />
             <AppNav />
             <main className="mx-auto w-full max-w-[1480px] flex-1 px-4 py-6 sm:px-6">{children}</main>
