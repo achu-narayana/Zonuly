@@ -62,12 +62,21 @@ export function setStatus(id: string, status: ReportStatus, note?: string) {
   return api.post<AdminReport>(`/api/reports/admin/${id}/status`, { status, note });
 }
 
+/** Fired after the profile changes, so the header's picture follows without a reload (2026-12-13: a user saved a
+ *  picture and the header kept the old one). */
+export const PROFILE_CHANGED = "zonuly:profile-changed";
+
+function changed(p: Profile): Profile {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PROFILE_CHANGED, { detail: p }));
+  return p;
+}
+
 export function saveName(name: string) {
-  return api.patch<Profile>("/api/auth/profile", { name });
+  return api.patch<Profile>("/api/auth/profile", { name }).then(changed);
 }
 
 export function saveAvatar(image: string) {
-  return api.put<Profile>("/api/auth/avatar", { image });
+  return api.put<Profile>("/api/auth/avatar", { image }).then(changed);
 }
 
 export function avatarUrl(id: string) {

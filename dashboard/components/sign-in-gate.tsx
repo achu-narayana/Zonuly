@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { useApi } from "@/lib/api";
 import { loginHref, signOut, useMe } from "@/lib/auth";
-import type { Profile } from "@/lib/reports";
+import { PROFILE_CHANGED, type Profile } from "@/lib/reports";
 import { Avatar } from "@/components/avatar";
 
 export function SignInGate({ children }: { children: React.ReactNode }) {
@@ -25,7 +25,11 @@ export function SignInGate({ children }: { children: React.ReactNode }) {
 
 export function AccountMenu() {
   const { data: me } = useMe();
-  const { data: profile } = useApi<Profile>(me?.user ? "/api/auth/profile" : null);
+  const { data: profile, reload } = useApi<Profile>(me?.user ? "/api/auth/profile" : null);
+  useEffect(() => {
+    window.addEventListener(PROFILE_CHANGED, reload);
+    return () => window.removeEventListener(PROFILE_CHANGED, reload);
+  }, [reload]);
   if (!me?.user) return null;
   return (
     <div className="flex items-center gap-2 text-[12.5px]">

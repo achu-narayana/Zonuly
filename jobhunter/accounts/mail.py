@@ -66,25 +66,61 @@ def _subject(code: str) -> str:
 def _text(code: str) -> str:
     """Build the plain-text body of the sign-in code email."""
     return (
-        f"Your ZoNuLy sign-in code is {code}\n\n"
-        "It works for 10 minutes. If you didn't ask for it, you can ignore this email — "
-        "nobody can sign in without the code.\n\n— ZoNuLy · zonuly.tejmul.in\n"
+        f"Your ZoNuLy sign-in code: {code}\n\n"
+        "Enter it on the sign-in page to continue. It expires in 10 minutes.\n\n"
+        "If you didn't try to sign in, you can safely ignore this email. Nobody can get into your account "
+        "without this code. Never share it with anyone.\n\n— ZoNuLy · https://zonuly.tejmul.in\n"
     )
 
 
 # ZONULY ▸ sign-in · auth ▸ api · sign-in · accounts ▸ mail._html(): Build the HTML body of the sign-in code email.
 def _html(code: str) -> str:
-    """Build the HTML body of the sign-in code email."""
+    """Build the HTML body of the sign-in code email.
+
+    2026-12-13 (Tejmul: "find the best email templates people use for OTP"): the layout the well-known sign-in mails
+    share — brand at the top, one heading, the code alone in a light box, one line on expiry and safety, a quiet
+    footer. Tables and inline styles only: Gmail drops <div> centring and <style> blocks, which pushed the old one
+    to the right. A hidden preheader puts the code in the inbox preview."""
+    font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+    mono = "'SF Mono',SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace"
     return (
-        '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:440px;'
-        'margin:0 auto;padding:32px 24px;color:#141a1f">'
-        '<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#74848f;margin:0 0 16px">ZoNuLy</p>'
-        '<p style="font-size:15px;margin:0 0 20px">Your sign-in code:</p>'
-        f'<p style="font-size:34px;font-weight:700;letter-spacing:.18em;margin:0 0 20px;'
-        f'font-family:SFMono-Regular,Menlo,monospace">{code}</p>'
-        '<p style="font-size:13px;line-height:1.6;color:#41505c;margin:0">It works for 10 minutes. '
-        "If you didn't ask for it, ignore this email — nobody can sign in without the code.</p>"
-        "</div>"
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light"><title>Your ZoNuLy code</title></head>'
+        f'<body style="margin:0;padding:0;background:#f4f5f7;font-family:{font};color:#141a1f">'
+        '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f4f5f7">'
+        f"Your ZoNuLy sign-in code is {code}. It expires in 10 minutes.&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;</div>"
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f5f7">'
+        '<tr><td align="center" style="padding:40px 16px">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+        'style="max-width:480px;background:#ffffff;border:1px solid #e3e6ea;border-radius:12px">'
+        '<tr><td style="padding:36px 40px 0">'
+        '<p style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.01em;color:#141a1f">ZoNuLy</p>'
+        "</td></tr>"
+        '<tr><td style="padding:28px 40px 0">'
+        '<h1 style="margin:0;font-size:22px;line-height:1.3;font-weight:600;color:#141a1f">Your sign-in code</h1>'
+        '<p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#41505c">'
+        "Enter this code on the sign-in page to continue.</p>"
+        "</td></tr>"
+        '<tr><td style="padding:24px 40px 0">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
+        '<tr><td align="center" style="background:#f4f5f7;border:1px solid #e3e6ea;border-radius:8px;padding:18px 12px">'
+        f'<span style="font-family:{mono};font-size:34px;line-height:1;font-weight:700;letter-spacing:8px;'
+        f'color:#141a1f">{code}</span>'
+        "</td></tr></table>"
+        "</td></tr>"
+        '<tr><td style="padding:24px 40px 36px">'
+        '<p style="margin:0;font-size:14px;line-height:1.6;color:#41505c">'
+        "This code expires in <strong>10 minutes</strong>.</p>"
+        '<p style="margin:12px 0 0;font-size:13px;line-height:1.6;color:#74848f">'
+        "If you didn't try to sign in, you can safely ignore this email. Nobody can get into your account "
+        "without this code. Never share it with anyone.</p>"
+        "</td></tr>"
+        "</table>"
+        '<p style="margin:20px 0 0;font-size:12px;line-height:1.6;color:#8b98a3">'
+        'ZoNuLy · <a href="https://zonuly.tejmul.in" style="color:#8b98a3;text-decoration:underline">zonuly.tejmul.in</a>'
+        "<br>Sent because someone asked for a sign-in code for this address.</p>"
+        "</td></tr></table></body></html>"
     )
 
 
