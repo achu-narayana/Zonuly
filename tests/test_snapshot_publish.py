@@ -118,3 +118,33 @@ def test_never_from_the_public_instance(monkeypatch):
 def test_the_job_is_on_the_timetable():
     assert schedule.RUNNERS["snapshot.publish"] == "jobhunter.snapshot_publish:run"
     assert schedule.JOBS["snapshot.publish"]["at"] == "08:12"
+
+
+def test_the_snapshot_is_built_from_the_database_this_machine_uses(monkeypatch, tmp_path):
+    """2026-12-13: on the VM the database is ZONULY_DB_PATH (/var/lib/zonuly), not beside the code; the builder looked
+    beside the code, found nothing, and the public site stood still at 12 Dec."""
+    from jobhunter.db import DB_PATH
+
+    monkeypatch.setattr(sp, "OUT", tmp_path / "demo.db")
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "", "stop here")
+
+    monkeypatch.setattr(sp.subprocess, "run", fake_run)
+    out = sp.build()
+    cmd = seen[0]
+    assert cmd[cmd.index("--src") + 1] == str(DB_PATH)
+    assert out == {"built": False, "error": "stop here"}
+
+
+def test_the_builder_default_follows_zonuly_db_path(tmp_path):
+    """Run by hand on the VM, scripts/make_demo_db.py reads the same database the app does."""
+    import os
+    import sys
+
+    env = {**os.environ, "ZONULY_DB_PATH": str(tmp_path / "elsewhere.db")}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "make_demo_db.py"), "--out", str(tmp_path / "d.db")],
+                       cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0 and f"no database at {tmp_path / 'elsewhere.db'}" in r.stderr

@@ -342,7 +342,8 @@ def _finish(out: Path) -> dict:
 def main() -> None:
     """CLI entry: build the demo snapshot, gzip it for commit and print what was kept and cleared."""
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--src", type=Path, default=ROOT / "jobhunter.db")
+    # the database jobhunter.db uses: ZONULY_DB_PATH when set (the VM keeps it in /var/lib/zonuly), else beside the code
+    ap.add_argument("--src", type=Path, default=Path(os.environ.get("ZONULY_DB_PATH", "").strip() or ROOT / "jobhunter.db"))
     ap.add_argument("--out", type=Path, default=ROOT / "demo.db")
     args = ap.parse_args()
 
