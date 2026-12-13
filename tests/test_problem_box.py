@@ -349,3 +349,22 @@ def test_screenshots_always_ride_on_the_admin_email_and_a_refused_upload_keeps_t
     assert _clean[0][3]["attachments"][0][1] == "image/png" and "Screenshots (attached): 1" in _clean[0][2]
     listed = _client(ADMIN).get("/api/reports/admin").json()["reports"][0]
     assert listed["screenshots_emailed"] == 1 and listed["images"] == 0
+
+
+def test_a_failed_avatar_tells_an_admin_which_step_failed(tmp_path, monkeypatch):
+    """2026-12-13: 'can't be saved' hid whether Stratus or the account table refused; an admin sees which."""
+    from jobhunter import access
+    from jobhunter.accounts import reports, store
+
+    class Refuses:
+        def put_image(self, *a, **k):
+            raise store.StoreError("Stratus PUT x -> HTTP 403")
+
+    monkeypatch.setattr(reports, "get_store", lambda: Refuses())
+    monkeypatch.setattr(access, "PUBLIC", True)
+    monkeypatch.setattr(reports, "admins", lambda: {"boss@example.com"})
+    body = {"image": f"data:image/png;base64,{PNG}"}
+    r = _client("boss@example.com").put("/api/auth/avatar", json=body)
+    assert r.status_code == 503 and "admin: failed at storing the picture (Stratus)" in r.json()["detail"]
+    r = _client("ann@example.com").put("/api/auth/avatar", json=body)
+    assert r.status_code == 503 and "admin" not in r.json()["detail"]
