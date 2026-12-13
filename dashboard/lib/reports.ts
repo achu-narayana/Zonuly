@@ -79,6 +79,11 @@ export function saveAvatar(image: string) {
   return api.put<Profile>("/api/auth/avatar", { image }).then(changed);
 }
 
+/** "Remove photo": the account goes back to its initial. */
+export function removeAvatar() {
+  return api.del<Profile>("/api/auth/avatar").then(changed);
+}
+
 export function avatarUrl(id: string) {
   return `${API_BASE}/api/auth/avatar?v=${encodeURIComponent(id)}`;
 }

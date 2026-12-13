@@ -4,12 +4,11 @@
  *  address on the page, his ask — then their own reports with where each stands: Received → We're working on it →
  *  Resolved. */
 
-import { useRef, useState } from "react";
-import { Camera } from "lucide-react";
+import { useState } from "react";
 import { useApi } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { imageUrl, saveAvatar, saveName, shrink, type Profile, type Report } from "@/lib/reports";
-import { Avatar } from "@/components/avatar";
+import { imageUrl, removeAvatar, saveAvatar, saveName, type Profile, type Report } from "@/lib/reports";
+import { PhotoMenu } from "@/components/photo-editor";
 import { relTime } from "@/lib/utils";
 import { PageHead } from "@/components/shell";
 import { Badge, Button, Empty, ErrorNote, Input, Loading, Panel, PanelHead } from "@/components/ui/primitives";
@@ -55,7 +54,6 @@ function AccountForm({ profile }: { profile: Profile }) {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
 
   async function save() {
     setSaving(true);
@@ -73,14 +71,27 @@ function AccountForm({ profile }: { profile: Profile }) {
     }
   }
 
-  async function pick(file: File | undefined) {
-    if (!file) return;
+  // the editor has already cut the photo to a 256 px square (components/photo-editor.tsx)
+  async function upload(dataUrl: string) {
     setUploading(true);
     setNote(null);
     try {
-      const p = await saveAvatar(await shrink(file, 256));
-      setShown(p);
-      setNote("Picture saved.");
+      setShown(await saveAvatar(dataUrl));
+      setNote("Photo saved.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+      throw e;                                   // the editor stays open and shows it
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function remove() {
+    setUploading(true);
+    setNote(null);
+    try {
+      setShown(await removeAvatar());
+      setNote("Photo removed.");
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     } finally {
@@ -91,30 +102,13 @@ function AccountForm({ profile }: { profile: Profile }) {
   return (
     <Panel className="mb-5">
       <div className="flex flex-wrap items-center gap-5 px-5 py-5">
-        <button
-          type="button"
-          onClick={() => picker.current?.click()}
-          disabled={uploading}
-          className="group relative rounded-full"
-          aria-label={shown.avatar ? "Change your picture" : "Add a picture"}
-          title={shown.avatar ? "Change your picture" : "Add a picture"}
-        >
-          <Avatar profile={shown} size={72} />
-          <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-line-strong bg-surface text-ink-2 group-hover:text-ink">
-            <Camera size={12} />
-          </span>
-        </button>
-        <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
-          onChange={(e) => {
-            void pick(e.target.files?.[0]);
-            e.target.value = "";
-          }} />
+        <PhotoMenu profile={shown} busy={uploading} onPicked={upload} onRemove={remove} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Your name"
             className="max-w-xs" aria-label="Your name" />
           <Button size="md" variant="quiet" disabled={saving || !name.trim() || name.trim() === savedName}
             onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
-          {uploading ? <span className="text-[12px] text-ink-3">Saving picture…</span>
+          {uploading ? <span className="text-[12px] text-ink-3">Saving photo…</span>
             : note ? <span className="text-[12px] text-ink-3">{note}</span> : null}
         </div>
       </div>
