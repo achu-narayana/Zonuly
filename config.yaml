@@ -1142,6 +1142,7 @@ health:
   apply_list: true              # grey (not built) until the application table exists (WP6)
   default_expected_hours: {scrape: 24, discover: 6, enrich: 1, score: 1, export: 24, tick: 0.5, audit: 1}
   expected_hours: {}            # per source, e.g. greenhouse: 24 — overrides the learned schedule
+  event_sources: [scheduler.gap]   # written only when something happens: silence is normal, never stale (2026-12-13)
 # 2026-12-06 (master brief P0.5): THE timetable — launchd is the only scheduler (api.scheduler stays false).
 # Times are IST and converted to the machine's zone when `run.py schedule install` writes the LaunchAgents.
 # Rule (schedule.check): budget_seconds ≤ 0.8 × the interval. A job is loaded only when it is enabled AND
@@ -1387,6 +1388,8 @@ schedule:
   jobs:
     tick.free:      {label: com.zonuly.tick.free, command: [tick, run, --kind, free], minutes: [5, 35], budget_seconds: 1200, lock: data/tick.lock, log: tick-free, enabled: true}
     audit:          {label: com.zonuly.audit, command: [audit, run], minutes: [55], budget_seconds: 300, lock: none, log: audit-run, enabled: true}
+    # 2026-12-13 (Tejmul: "set an alarm … from email"): anything red -> Healthchecks check health.alert emails him
+    health.alert:   {label: com.zonuly.health.alert, command: [health, --alert], minutes: [58], budget_seconds: 300, lock: none, log: health-alert, enabled: true}
     people.ats:     {label: com.zonuly.people.ats, command: [schedule, run, people.ats], minutes: [48], budget_seconds: 300, lock: data/people-ats.lock, enabled: true}   # P10.4: names on postings, no network
     people.github:  {label: com.zonuly.people.github, command: [schedule, run, people.github], every_hours: 2, minute: 42, budget_seconds: 3600, lock: data/people-github.lock, enabled: true}   # P10.4: core ≤ 1/s, search ≤ 20/min
     people.team_pages: {label: com.zonuly.people.team_pages, command: [schedule, run, people.team_pages], every_hours: 3, minute: 27, budget_seconds: 5400, lock: data/people-team.lock, enabled: true}   # P10.4: team / about pages, then personal sites

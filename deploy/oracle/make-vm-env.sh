@@ -49,6 +49,6 @@ for k in "${allow[@]}"; do
   if [ -n "$line" ]; then printf '%s\n' "${line%%[[:space:]]#*}"; echo "included $k" >&2; else echo "missing  $k" >&2; fi
 done
 echo "# Healthchecks ping URLs, one per line: ZONULY_HC_TICK_FREE, ZONULY_HC_AUDIT, ZONULY_HC_BACKUP,"
-echo "# ZONULY_HC_BACKUP_VERIFY, ZONULY_HC_POLL_HOT"
+echo "# ZONULY_HC_BACKUP_VERIFY, ZONULY_HC_POLL_HOT, ZONULY_HC_HEALTH_ALERT (the hourly alarm, alerts.py)"
 left_out="$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$src" | tr -d = | grep -vxF -f <(printf '%s\n' "${allow[@]}") | tr '\n' ' ')"
 echo "left out from $src: $left_out" >&2

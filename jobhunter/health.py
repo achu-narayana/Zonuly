@@ -66,6 +66,8 @@ GAP_QUANTILE = float(_H.get("gap_quantile", 0.9))
 #: a source that is no job in the timetable and has not run for this long was retired (its step removed or
 #: renamed): grey, not red. A timetable job never retires this way — it must run while it is enabled.
 RETIRED_AFTER_DAYS = float(_H.get("retired_after_days", 3))
+#: sources written only when something happens (a scheduler gap): their silence is the good state, never stale
+EVENT_SOURCES = frozenset(_H.get("event_sources") or ("scheduler.gap",))
 
 ORDER = {"red": 0, "amber": 1, "green": 2, "grey": 3}
 
@@ -145,6 +147,10 @@ def judge(source: str, kind: str, runs: list, now: datetime, job: dict | None = 
                 "reasons": [f"no run for {_fmt_h(_hours(now - last.started_at))}: retired or switched off "
                             "(no timetable job runs it)"], "fix": None}
 
+    if source in EVENT_SOURCES:
+        return {"source": source, "kind": kind, "status": "grey", "last_started_at": last.started_at,
+                "reasons": ["recorded only when it happens: silence is normal"], "fix": None}
+
     def effective(r) -> str:
         if r.status == "running" and now - r.started_at > timedelta(hours=RUNNING_STALE_H):
             return "failed"          # never finished: it crashed or was killed
@@ -153,7 +159,10 @@ def judge(source: str, kind: str, runs: list, now: datetime, job: dict | None = 
     # red: the last N finished runs failed
     finished = [r for r in runs if effective(r) not in ("running", "skipped")]
     tail = finished[-RED_FAILED_RUNS:]
-    if len(tail) == RED_FAILED_RUNS and all(effective(r) == "failed" for r in tail):
+    # a source whose latest run stood down on purpose (skipped: nothing to do on this machine) is not judged on
+    # the failures before it — they are history, not its state (2026-12-13: poll_replies on the VM, no Gmail)
+    if (len(tail) == RED_FAILED_RUNS and effective(last) != "skipped"
+            and all(effective(r) == "failed" for r in tail)):
         status = "red"
         sample = next((r.error_sample for r in reversed(tail) if r.error_sample), None)
         reasons.append(f"its last {RED_FAILED_RUNS} runs failed" + (f": {sample[:160]}" if sample else ""))

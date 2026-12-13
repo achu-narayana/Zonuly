@@ -257,3 +257,24 @@ def test_the_watchdog_stale_alert_comes_from_the_same_rule(engine, monkeypatch):
     now_local = NOW.replace(tzinfo=__import__("datetime").timezone.utc).astimezone().replace(tzinfo=None)
     issues = watchdog.stale_jobs(now_local, awake_since=now_local - timedelta(days=1))
     assert [i["key"] for i in issues] == ["stale:free"] and "no run for" in issues[0]["title"]
+
+
+# ------------------------------------------------------------------ false reds the alarm must not mail (2026-12-13)
+
+def test_a_skipped_latest_run_clears_the_failures_before_it():
+    """poll_replies on the VM: two failures (no Gmail), then the fix makes it skip — it is not red any more."""
+    rs = [run(3, "ok"), run(2, "failed", error="Gmail"), run(1.5, "failed", error="Gmail"), run(1, "skipped")]
+    v = health.judge("tick.poll_replies", "tick", rs, NOW, {"enabled": True, "every_h": 0.5})
+    assert v["status"] != "red", v["reasons"]
+
+
+def test_two_failures_after_a_skip_are_still_red():
+    rs = [run(3, "skipped"), run(1.5, "failed", error="x"), run(1, "failed", error="x")]
+    assert health.judge("lever", "scrape", rs, NOW)["status"] == "red"
+
+
+def test_an_event_source_is_never_stale():
+    """scheduler.gap is written only when the scheduler missed time: its silence is the good state."""
+    rs = [run(24 * 4), run(24 * 2), run(20)]
+    v = health.judge("scheduler.gap", "tick", rs, NOW)
+    assert v["status"] == "grey" and "silence is normal" in v["reasons"][0]
