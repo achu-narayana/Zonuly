@@ -298,6 +298,12 @@ def test_a_profile_picture_is_stored_and_shown_only_to_its_owner():
     got = ann.get("/api/auth/avatar")
     assert got.status_code == 200 and got.headers["content-type"] == "image/png"
     assert ann.get("/api/auth/profile").json()["avatar"] == r.json()["avatar"]
+    gone = ann.delete("/api/auth/avatar")                                   # "Remove photo": back to the initial
+    assert gone.status_code == 200 and gone.json()["avatar"] is None
+    assert ann.get("/api/auth/avatar").status_code == 404
+    assert _client(None).delete("/api/auth/avatar").status_code == 401
+    r = ann.put("/api/auth/avatar", json={"image": f"data:image/png;base64,{PNG}"})   # and a new one can be added
+    assert r.status_code == 200 and r.json()["avatar"]
     assert _client("bob@example.com").get("/api/auth/avatar").status_code == 404
     assert _client(None).put("/api/auth/avatar", json={"image": PNG}).status_code == 401
     bad = ann.put("/api/auth/avatar", json={"image": base64.b64encode(b"<svg onload=x>").decode()})

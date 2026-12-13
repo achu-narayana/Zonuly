@@ -360,6 +360,21 @@ def set_avatar(body: AvatarBody, request: Request):
     return p
 
 
+@router.delete("/avatar")
+def remove_avatar(request: Request):
+    """DELETE /api/auth/avatar — "Remove photo" (2026-12-13): the account goes back to its initial. The stored file is
+    left where it is (nothing is deleted); only the account stops pointing at it."""
+    email = _signed_in(request)
+    try:
+        p = get_store().set_avatar(email, "", request=request)
+    except StoreError as e:
+        log.error("accounts: avatar for %s not removed: %s", email, e)
+        raise HTTPException(503, "Your picture can't be removed right now, please try again in a minute.") from e
+    if p is None:
+        raise HTTPException(404, "No account for this sign-in.")
+    return p
+
+
 @router.get("/avatar")
 def avatar(request: Request):
     """GET /api/auth/avatar?v=<id> — the signed-in user's own picture (404 when there is none)."""
