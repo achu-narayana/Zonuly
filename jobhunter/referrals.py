@@ -88,8 +88,10 @@ import json
 import logging
 import re
 import sqlite3
+import sys
 import threading
 import time
+import traceback
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -110,6 +112,10 @@ REVALIDATE_PER_TICK = int(_R.get("revalidate_per_tick", 30))
 REST_DAYS = tuple(_R.get("rest_days") or (3, 7, 21))
 #: companies the people step works at once (2026-10-29: one at a time spent most of its 25 min waiting)
 PEOPLE_WORKERS = int(_R.get("people_workers", 3))
+#: 2026-12-14: how long past its budget the people step waits for a worker still on one company before it returns
+#: without it. The budget was only checked between companies, so one slow company (Commenda, 22 silent minutes)
+#: held the step 37 min and systemd killed the 08:05 IST tick at 40 (Healthchecks: "tick.free is DOWN").
+PEOPLE_OVERRUN_S = float(_R.get("people_overrun_seconds", 120))
 #: re-run GitHub + site discovery only when the last run is older than this
 DISCOVER_FRESH_DAYS = int(_R.get("discover_fresh_days", 7))
 #: GitHub mining for a company needs about this many calls of the hourly budget
@@ -892,13 +898,29 @@ def people_step(limit: int = 100, *, budget_s: int = 1500, ids: list[int] | None
     threads = [threading.Thread(target=worker, name=f"people-{i}", daemon=True) for i in range(max(1, PEOPLE_WORKERS))]
     for th in threads:
         th.start()
+    # a hard stop: a worker still inside one company past budget + overrun is left behind (a daemon thread, it ends
+    # with the process); the stack it is stuck in goes to the log so the slow call can be found and fixed
+    deadline = t0 + budget_s + PEOPLE_OVERRUN_S
     for th in threads:
-        th.join()
-    out["workers"] = len(threads)
-    out["seconds"] = round(time.time() - t0)
-    _log_run("people", out)
-    log.info("referrals people: %s", out)
-    return out
+        th.join(max(0.0, deadline - time.time()))
+    stuck = [th for th in threads if th.is_alive()]
+    if stuck:
+        frames = sys._current_frames()
+        for th in stuck:
+            where = "".join(traceback.format_stack(frames[th.ident])[-8:]) if th.ident in frames else "unknown"
+            log.warning("referrals people: %s is still on one company %ds past the budget; left behind. Stuck in:\n%s",
+                        th.name, int(PEOPLE_OVERRUN_S), where)
+    with lock:
+        if stuck:
+            out["stopped"] = f"time budget ({budget_s}s) reached; {len(stuck)} worker(s) left on a slow company"
+            out["abandoned"] = len(stuck)
+        out["workers"] = len(threads)
+        out["seconds"] = round(time.time() - t0)
+        # a copy: a worker left behind may still add to `out`
+        result = {**out, "touched": list(out.get("touched") or [])}
+    _log_run("people", result)
+    log.info("referrals people: %s", result)
+    return result
 
 
 # ------------------------------------------------------------------ claims (who is working a company)
