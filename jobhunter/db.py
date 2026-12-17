@@ -650,6 +650,46 @@ class Candidate(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class UserProfile(SQLModel, table=True):
+    """One signed-in user's parsed resume (issue #103). Candidate 1 (the owner) keeps profile/profile.json and
+    has no row here. Keyed by the account's opaque uid, never by email: the uid is all scoring needs, and an
+    address in this table would be one more copy of personal data. Cleared from the public snapshot."""
+    __tablename__ = "user_profile"
+    __table_args__ = (Index("ux_user_profile_account", "account_uid", unique=True),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    candidate_id: int = Field(index=True)          # the Candidate row this user scores as
+    account_uid: str                               # accounts store uid (session "uid")
+    profile_json: str                              # the parsed profile, resume.py's schema
+    profile_hash: str = Field(index=True)          # changes when the profile changes: that user's scores go stale
+    source: Optional[str] = None                   # where it came from: upload | fixture | cli
+    parsed_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class UserScore(SQLModel, table=True):
+    """One user's score for one role (issue #103). The resume-dependent numbers live here, not on the shared
+    Job row: the lexical fit, the judge rubric, and the selection score whose skills and gap terms read the
+    resume. Resume-independent signals (pay, remote policy, fresher level, freshness, company) are still read
+    from the Job row by the same engine. Cleared from the public snapshot."""
+    __tablename__ = "user_score"
+    __table_args__ = (Index("ux_user_score_cand_job", "candidate_id", "job_id", unique=True),
+                      Index("ix_user_score_cand_sel", "candidate_id", "selection_score"))
+    id: Optional[int] = Field(default=None, primary_key=True)
+    candidate_id: int
+    job_id: int = Field(index=True)
+    profile_hash: str                              # the profile these numbers were computed from
+    lexical: Optional[float] = None                # fit.score against this user's resume terms (0..1)
+    match_score: Optional[int] = None              # judge rubric 0-100 — only the user's top slice gets one
+    match_reasons: Optional[str] = None            # JSON: reasons, verdict, breakdown (as Job.match_reasons)
+    skill_gaps: Optional[str] = None               # JSON list (as Job.skill_gaps)
+    selection_score: Optional[int] = None
+    selection_band: Optional[str] = None
+    selection_market: Optional[str] = None
+    selection_why: Optional[str] = None            # JSON, confidence.Selection.as_dict()
+    stale: bool = False                            # the profile changed since: recompute before showing
+    scored_at: datetime = Field(default_factory=utcnow)
+
+
 # ZONULY ▸ storage · database models and write guards ▸ storage · database models and write guards ▸ class db.EmailProposal: A PROPOSAL of how one cold email would be written (outreach/proposal.py) — shown to
 class EmailProposal(SQLModel, table=True):
     """A PROPOSAL of how one cold email would be written (outreach/proposal.py) — shown to

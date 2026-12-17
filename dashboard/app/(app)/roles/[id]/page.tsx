@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, ExternalLink, GitBranch, Mail, UserSearch } from "lucide-react";
 import { api, useApi, useTaskWatcher, type Job, type RoleBrief } from "@/lib/api";
+import { PersonalNote, type Personal } from "@/components/personal-note";
 import { lpa, relTime } from "@/lib/utils";
 import { TaskStrip } from "@/components/shell";
 import { ConfidenceBadge, Odds } from "@/components/signals";
@@ -59,7 +60,7 @@ function parseNotes(raw: string | null): CompanyNotes {
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
-  const { data: job, error, reload } = useApi<Job>(id ? `/api/jobs/${id}` : null);
+  const { data: job, error, reload } = useApi<Job & Personal>(id ? `/api/jobs/${id}` : null);
   const brief = useApi<RoleBrief>(id ? `/api/roles/${id}/brief` : null);
   const { tasks, watch, dismiss } = useTaskWatcher();
 
@@ -159,6 +160,7 @@ export default function JobDetailPage() {
         <ArrowLeft size={13} /> All roles
       </Link>
 
+      <PersonalNote data={job} />
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-ink">{job.title}</h1>

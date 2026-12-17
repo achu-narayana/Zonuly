@@ -119,21 +119,28 @@ def _clean(text: str) -> str:
 
 
 # ZONULY ▸ data ingestion · resume to profile ▸ data ingestion · resume to profile ▸ resume.build_profile(): Parse the resume into structured profile.json.
-def build_profile(path: Path | None = None, *, save: bool = True) -> dict[str, Any]:
-    """Parse the resume into structured profile.json."""
+def profile_from_text(text: str, *, purpose: str = "resume-parse") -> dict[str, Any] | None:
+    """The structured profile the model reads from resume text, or None when it gives nothing usable.
+    One `cheap` call (a `:free` alias). The text and the answer are never logged (issue #104: a resume is
+    personal data)."""
     from jobhunter import llm
-
-    text = read_resume_text(path)
-    log.info("Resume text extracted: %d chars", len(text))
 
     # The resume is truncated rather than chunked: the `cheap` alias has a large
     # context, but a profile is built from the first two pages of a CV anyway.
     prompt = SCHEMA_PROMPT.replace("{resume_text}", text[:9000])
     data = llm.chat_json(
         prompt, SYSTEM, temperature=0.1, num_predict=4096,
-        alias="cheap", purpose="resume-parse", default=None,
+        alias="cheap", purpose=purpose, default=None, log_raw=False,
     )
+    return data if isinstance(data, dict) else None
 
+
+def build_profile(path: Path | None = None, *, save: bool = True) -> dict[str, Any]:
+    """Parse the resume into structured profile.json."""
+    text = read_resume_text(path)
+    log.info("Resume text extracted: %d chars", len(text))
+
+    data = profile_from_text(text)
     if not isinstance(data, dict) or not data.get("name"):
         raise RuntimeError(
             "The model could not parse the resume into a profile — "
@@ -161,7 +168,7 @@ def load_profile() -> dict[str, Any]:
 # ZONULY ▸ scoring · email drafting ▸ data ingestion · resume to profile ▸ resume.profile_summary(): Compact plain-text rendering of the profile, for prompts that score/draft against it.
 def profile_summary(profile: dict[str, Any] | None = None, *, max_chars: int = 2200) -> str:
     """Compact plain-text rendering of the profile, for prompts that score/draft against it."""
-    p = profile or load_profile()
+    p = profile if profile is not None else load_profile()   # #103: {} is an empty profile, not the owner's
     parts: list[str] = []
     parts.append(f"Name: {p.get('name')}")
     if p.get("headline"):
@@ -201,7 +208,7 @@ def profile_summary(profile: dict[str, Any] | None = None, *, max_chars: int = 2
 # ZONULY ▸ data ingestion · resume to profile ▸ data ingestion · resume to profile ▸ resume.embedding_text(): Denser, keyword-heavy rendering used for the resume<->JD embedding comparison.
 def embedding_text(profile: dict[str, Any] | None = None) -> str:
     """Denser, keyword-heavy rendering used for the resume<->JD embedding comparison."""
-    p = profile or load_profile()
+    p = profile if profile is not None else load_profile()   # #103: {} is an empty profile, not the owner's
     skills = p.get("skills") or {}
     flat = [s for group in skills.values() if isinstance(group, list) for s in group]
     bits = [

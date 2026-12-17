@@ -9,6 +9,7 @@ import { useApi } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import { imageUrl, removeAvatar, saveAvatar, saveName, type Profile, type Report } from "@/lib/reports";
 import { PhotoMenu } from "@/components/photo-editor";
+import { ResumeCard } from "@/components/resume-card";
 import { relTime } from "@/lib/utils";
 import { PageHead } from "@/components/shell";
 import { Badge, Button, Empty, ErrorNote, Input, Loading, Panel, PanelHead } from "@/components/ui/primitives";
@@ -21,10 +22,11 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-3xl">
-      <PageHead title="Profile" description="Your picture and name, and the problems you've reported." />
+      <PageHead title="Profile" description="Your picture and name, your resume, and the problems you've reported." />
       {signedIn ? <Account profile={profile.data} error={profile.error} reload={profile.reload} /> : (
         <Panel className="mb-5 px-4 py-4 text-sm text-ink-3">No sign-in on this machine: there is no account to show.</Panel>
       )}
+      {signedIn ? <ResumeCard /> : null}
       <Panel>
         <PanelHead title="My reports" />
         {mine.error ? <ErrorNote message={mine.error} onRetry={() => void mine.reload()} />

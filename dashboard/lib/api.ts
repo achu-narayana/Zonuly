@@ -280,6 +280,8 @@ export type RoleBrief = { role: RoleRow; selection: SelectionWhy | null; brief: 
 export type RolesPage = {
   total: number; items: RoleRow[]; bands: Record<string, number>;
   counts: Record<string, Partial<Record<SelectionBand, number>>>;
+  // issue #103: a signed-in user's own ranking, or why there is none yet (components/personal-note.tsx)
+  personal?: boolean; needs_resume?: boolean; scoring_pending?: boolean; message?: string;
 };
 
 /* The decision brain (jobhunter/decide.py): P(offer) per Bengaluru / Hyderabad company. */

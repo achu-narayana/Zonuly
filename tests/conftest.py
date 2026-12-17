@@ -113,3 +113,15 @@ def _no_live_runner_lease(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "LOCK", base / "runner.lock")
     monkeypatch.setattr(runner, "LOG", base / "runner.log")
     monkeypatch.setattr(runner, "HC_KEY_FILE", base / "no-hc-key.txt")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_resume_store(tmp_path_factory):
+    """No test reads or writes the resumes in data/accounts.db (2026-12-17, #104): a signed-in user's page now looks
+    up their stored resume. Each test gets an empty store of its own; a test that wants one sets it."""
+    from jobhunter.accounts import resumes
+
+    resumes.set_store(resumes.SqliteResumes(tmp_path_factory.mktemp("resumes") / "accounts.db"))
+    resumes._running.clear()
+    yield
+    resumes.set_store(None)

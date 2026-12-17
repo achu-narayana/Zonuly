@@ -759,7 +759,7 @@ def _corpus(company: str, who: str, needs: list[Need], building: list[dict], pro
     """Build the source text the model's synthesis is checked against (company, resume, needs, quotes)."""
     from jobhunter import resume
 
-    p = profile or resume.load_profile()
+    p = profile if profile is not None else resume.load_profile()   # #103: {} is not the owner's
     bits = [company, who, p.get("name") or "", resume.profile_summary(p, max_chars=4000)]
     bits += [e.text + " " + e.where for e in _evidence(profile)]
     bits += [n.quote + " " + (n.evidence or "") + " " + " ".join(n.covered_skills) for n in needs if n.status != "uncovered"]
@@ -893,9 +893,11 @@ def build_brief(job: Job, company: Company | None, *, context: dict | None = Non
 
 
 # ZONULY ▸ ai model call · llm ▸ enrichment · needs and gap analysis ▸ needs.brief_for(): The stored brief if there is one, else a deterministic one built now (no network, no model).
-def brief_for(job: Job, company: Company | None) -> dict:
-    """The stored brief if there is one, else a deterministic one built now (no network, no model)."""
-    if job.needs_brief:
+def brief_for(job: Job, company: Company | None, profile: dict | None = None) -> dict:
+    """The stored brief if there is one, else a deterministic one built now (no network, no model).
+    With `profile` (issue #103: a signed-in user's own resume) the stored brief is skipped — it was
+    mapped against the owner's skills — and one is built now against that profile."""
+    if job.needs_brief and profile is None:
         try:
             return json.loads(job.needs_brief)
         except json.JSONDecodeError:
@@ -906,7 +908,7 @@ def brief_for(job: Job, company: Company | None) -> dict:
             ctx = json.loads(company.needs_context)
         except json.JSONDecodeError:
             ctx = None
-    b = build_brief(job, company, context=ctx, synth=False)
+    b = build_brief(job, company, context=ctx, synth=False, profile=profile)
     b["stored"] = False
     return b
 

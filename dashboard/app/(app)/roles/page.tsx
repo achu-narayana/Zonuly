@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ExternalLink, Search } from "lucide-react";
 import { api, useApi, useTaskWatcher, type Job } from "@/lib/api";
+import { PersonalNote, type Personal } from "@/components/personal-note";
 import { lpa, relTime } from "@/lib/utils";
 import { PageHead, TaskStrip } from "@/components/shell";
 import { Odds } from "@/components/signals";
@@ -40,7 +41,7 @@ export default function RolesPage() {
   if (minLpa) params.set("min_lpa", minLpa);
   if (remoteOnly) params.set("remote", "true");
 
-  const { data, error, loading, reload } = useApi<{ total: number; items: Job[] }>(
+  const { data, error, loading, reload } = useApi<{ total: number; items: Job[] } & Personal>(
     `/api/jobs?${params.toString()}`,
   );
   const { tasks, watch, dismiss } = useTaskWatcher();
@@ -66,6 +67,7 @@ export default function RolesPage() {
         }
       />
 
+      <PersonalNote data={data} />
       <Panel className="mb-4">
         <div className="flex flex-wrap items-center gap-2 p-3">
           <div className="relative min-w-56 flex-1">

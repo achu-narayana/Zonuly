@@ -72,6 +72,10 @@ LOCAL_USER = {"email": "local@zonuly", "uid": "local"}
 _MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"))
 _EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
 _KEY = re.compile(r"[0-9a-f]{32}\.(png|jpg|gif|webp)")
+#: 2026-12-17 (#104): resume files, under their own prefix in the same bucket, behind the same monthly meter
+_DOC_EXT = {"application/pdf": "pdf", "text/plain": "txt",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx"}
+_DOC_KEY = re.compile(r"resumes/[0-9a-f]{32}\.(pdf|docx|txt)")
 #: the Stratus host for each Catalyst data centre (docs: Upload Object), keyed by the API domain's ending
 _STRATUS_DC = ((".zoho.in", ".zohostratus.in"), (".zoho.eu", ".zohostratus.eu"), (".zoho.com.au", ".zohostratus.com.au"),
                (".zohocloud.ca", ".zohostratus.ca"), (".zoho.sa", ".zohostratus.sa"), (".zoho.jp", ".zohostratus.jp"),
@@ -234,6 +238,24 @@ class SqliteReports:
             raise StoreError("no such screenshot")
         return (self.files / fid).read_bytes()
 
+    # ---- documents (resumes, #104): data/reports/resumes/
+
+    def put_file(self, data: bytes, mime: str, request=None) -> str:
+        key = f"resumes/{uuid.uuid4().hex}.{_DOC_EXT[mime]}"
+        (self.files / "resumes").mkdir(parents=True, exist_ok=True)
+        (self.files / key).write_bytes(data)
+        return key
+
+    def read_file(self, key: str, request=None) -> bytes:
+        if not _DOC_KEY.fullmatch(str(key)):
+            raise StoreError("no such file")
+        return (self.files / key).read_bytes()
+
+    def delete_file(self, key: str, request=None) -> None:
+        if not _DOC_KEY.fullmatch(str(key)):
+            raise StoreError("no such file")
+        (self.files / key).unlink(missing_ok=True)
+
 
 class CatalystReports:
     """The Catalyst Data Store table ZonulyReports + the Stratus bucket for screenshots and profile pictures, reached
@@ -356,6 +378,28 @@ class CatalystReports:
         if fid.isdigit():                                   # stored in File Store before 2026-12-12
             return self.c._call(request, "GET", f"/folder/{self.folder(request)}/file/{fid}/download", raw=True).content
         raise StoreError("no such screenshot")
+
+    # ---- documents (resumes, #104): the same bucket, under resumes/, counted on the same meter
+
+    def put_file(self, data: bytes, mime: str, request=None) -> str:
+        key = f"resumes/{uuid.uuid4().hex}.{_DOC_EXT[mime]}"
+        self._meter(request)
+        self._object(request, "PUT", key, content=data,
+                     headers={"Content-Type": mime, "compress": "false", "overwrite": "false"})
+        return key
+
+    def read_file(self, key: str, request=None) -> bytes:
+        if not _DOC_KEY.fullmatch(str(key)):
+            raise StoreError("no such file")
+        return self._object(request, "GET", key).content
+
+    def delete_file(self, key: str, request=None) -> None:
+        """Remove the object for good — the admin route the Catalyst SDK uses (zcatalyst_sdk stratus
+        Bucket.delete_objects: PUT /bucket/object?bucket_name=…, {"objects": [{"key": …}]})."""
+        if not _DOC_KEY.fullmatch(str(key)):
+            raise StoreError("no such file")
+        self.c._call(request, "PUT", "/bucket/object", params={"bucket_name": BUCKET},
+                     json={"objects": [{"key": key}]})
 
     def folder(self, request) -> str:
         """The old File Store folder's id (read-only now)."""

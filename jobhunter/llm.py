@@ -111,6 +111,7 @@ def chat_json(
     *,
     default: Any = None,
     retries: int = 2,
+    log_raw: bool = True,
     **kw: Any,
 ) -> Any:
     """Chat in JSON mode with parse-retry. Returns `default` if the model never
@@ -134,7 +135,8 @@ def chat_json(
         if parsed is not None:
             return parsed
         log.warning("LLM returned unparseable JSON (attempt %d/%d)", attempt + 1, retries + 1)
-    log.error("Giving up on JSON parse; last raw output: %s", last_raw[:400])
+    # log_raw=False (2026-12-17, #104): the answer is about a person — a stranger's resume — and stays out of the log
+    log.error("Giving up on JSON parse; last raw output: %s", last_raw[:400] if log_raw else f"<{len(last_raw)} chars>")
     return default
 
 

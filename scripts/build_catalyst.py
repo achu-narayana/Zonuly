@@ -74,6 +74,9 @@ AUTH_ENV = (
     "ZONULY_TURNSTILE_SITE_KEY", "ZONULY_TURNSTILE_SECRET", "ZONULY_USERS_TABLE",
     # 2026-12-12, the problem box (jobhunter/accounts/reports.py): who the admins are, where reports live
     "ZONULY_ADMIN_EMAILS", "ZONULY_REPORTS_TABLE", "ZONULY_REPORTS_FOLDER", "ZONULY_STRATUS_BUCKET",
+    # 2026-12-17, resume upload (#104): the website reads a resume with one `cheap` (:free) model call, and keeps
+    # the record in the Data Store table ZonulyResumes
+    "OPENROUTER_API_KEY", "ZONULY_RESUMES_TABLE",
 )
 
 

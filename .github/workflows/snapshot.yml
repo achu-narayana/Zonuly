@@ -60,6 +60,9 @@ jobs:
           ZONULY_SMTP_USER: ${{ secrets.ZONULY_SMTP_USER }}
           ZONULY_SMTP_PASSWORD: ${{ secrets.ZONULY_SMTP_PASSWORD }}
           ZONULY_ADMIN_EMAILS: ${{ secrets.ZONULY_ADMIN_EMAILS }}
+          # resume upload (#104): one :free model call per upload; unset = uploads answer "try again later"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZONULY_RESUMES_TABLE: ${{ secrets.ZONULY_RESUMES_TABLE }}
       - name: Deploy to Catalyst Development
         working-directory: deploy/catalyst
         env:

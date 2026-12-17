@@ -233,6 +233,27 @@ def explain(jd_text: str, resume_terms: set[str] | None = None, top: int = 12) -
 
 
 _resume_terms: set[str] | None = None
+#: issue #103: one term set per profile, keyed by the profile's hash, so two users scored in one process
+#: never read each other's resume. Small: a scoring run holds a handful of users at a time.
+_profile_terms_cache: dict[str, set[str]] = {}
+_PROFILE_TERMS_MAX = 64
+
+
+def profile_terms(profile: dict) -> set[str]:
+    """A given profile's resume as a term set (issue #103), cached per profile content — not per process."""
+    import hashlib
+    import json
+
+    if not profile:
+        # resume.embedding_text({}) falls back to the OWNER's profile — an empty profile must score nothing
+        return set()
+    key = hashlib.sha256(json.dumps(profile, sort_keys=True, default=str).encode()).hexdigest()
+    hit = _profile_terms_cache.get(key)
+    if hit is None:
+        if len(_profile_terms_cache) >= _PROFILE_TERMS_MAX:
+            _profile_terms_cache.clear()
+        hit = _profile_terms_cache[key] = tokenize(resume_mod.embedding_text(profile))
+    return hit
 
 
 # ZONULY ▸ scoring ▸ scoring · lexical fit gate ▸ fit.resume_profile_terms(): The resume as a term set, computed once per process.

@@ -44,6 +44,24 @@ _SKIP = ("/api/health", "/api/tasks", "/api/research",
          "/api/auth",   # per visitor: who is signed in is never one answer for everyone
          "/api/reports")  # 2026-12-12: each person's own problem reports
 
+#: 2026-12-15 (issue #103): reads whose answer depends on WHO is signed in — each user's own fit scores.
+#: For a signed-in user (not an admin, not the API's internal session) they are never answered from this
+#: cache, never kept in it, and never marked cacheable downstream: the edge keys on the URL alone, so one
+#: user's ranking would be handed to the next person who asked for that URL.
+PERSONAL = ("/api/jobs", "/api/roles")
+NO_STORE = b"private, no-store"
+
+
+def personal_viewer(headers) -> bool:
+    """True when this request is from a signed-in user who is scored against their own resume."""
+    s = access.session_user(headers)
+    if not s or not s.get("email") or str(s.get("uid") or "") in ("", "internal", "local"):
+        return False
+    from jobhunter.accounts import reports
+
+    return str(s["email"]).lower() not in reports.admins()
+
+
 #: browser keeps it briefly; the CDN keeps it longer and serves stale while it refetches
 CACHE_CONTROL = b"public, max-age=60, s-maxage=600, stale-while-revalidate=604800"
 
@@ -141,6 +159,17 @@ class SnapshotCache:
         """
         if not self._cacheable(scope):
             await self.app(scope, receive, send)
+            return
+        if scope["path"].startswith(PERSONAL) and personal_viewer(Headers(scope=scope)):
+            async def private(message):
+                """Mark a personal answer as never to be stored anywhere."""
+                if message["type"] == "http.response.start":
+                    message = {**message, "headers": [
+                        *[(k, v) for k, v in message.get("headers", []) if k.lower() != b"cache-control"],
+                        (b"cache-control", NO_STORE)]}
+                await send(message)
+
+            await self.app(scope, receive, private)
             return
 
         if self.epoch != _EPOCH:            # new rows under the snapshot: start again

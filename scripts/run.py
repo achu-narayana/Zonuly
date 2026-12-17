@@ -409,6 +409,63 @@ def runner_install(dry_run: bool = typer.Option(False, "--dry-run")) -> None:
     _echo(runner.install_agents(dry_run=dry_run))
 
 
+users_app = typer.Typer(add_completion=False, help="Signed-in users' own resumes and scores (issue #103)")
+app.add_typer(users_app, name="users")
+
+
+@users_app.command("add-profile")
+def users_add_profile(account_uid: str = typer.Argument(..., help="the account's uid (never an email)"),
+                      path: Path = typer.Argument(..., help="a profile .json, or a resume (.pdf/.docx/.txt) to parse"),
+                      score: bool = typer.Option(False, "--score", help="score this user straight away")) -> None:
+    """Store one user's profile (what the resume upload of #104 will call). A .json is used as is;
+    anything else goes through the resume parser (one model call), nothing saved to profile.json."""
+    _setup_logging()
+    from jobhunter import profiles, resume, resume_file, userscore
+
+    if path.suffix.lower() == ".json":
+        prof = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        # the website's path (#104): type from the bytes, scans and non-resumes refused, nothing invented
+        try:
+            text = resume_file.extract(path.read_bytes())["text"]
+        except resume_file.ResumeFileError as e:
+            raise typer.BadParameter(str(e)) from None
+        prof = resume.profile_from_text(text, purpose="resume-cli")
+        if prof is None:
+            raise typer.BadParameter("the model gave no profile — run `python scripts/run.py doctor`")
+        prof, _dropped = resume_file.ground(prof, text)
+        for k in ("email", "phone", "_resume_text", "_source"):
+            prof.pop(k, None)
+    cid = profiles.put(account_uid, prof, source="cli")
+    out: dict = {"candidate_id": cid, "skills": len(profiles.skills_of(prof)), "thin": profiles.thin(prof)}
+    if score:
+        out["scored"] = userscore.score_user(cid)
+    _echo(out)
+
+
+@users_app.command("list")
+def users_list() -> None:
+    """Every user with a stored profile: candidate id, skills, whether scores are current."""
+    _setup_logging()
+    from jobhunter import profiles, userscore
+
+    _echo([{"candidate_id": c, "skills": len(profiles.skills_of(profiles.get(c))),
+            "thin": profiles.thin(profiles.get(c)), "scored": userscore.has_scores(c)} for c in profiles.users()])
+
+
+@users_app.command("score")
+def users_score(candidate_id: int = typer.Argument(None, help="one user; omit for all (stale first)"),
+                rubric: int = typer.Option(None, "--rubric", help="judge-rubric calls per user (0 = none)"),
+                budget: float = typer.Option(None, "--budget", help="seconds for the whole run")) -> None:
+    """Score users against their own resumes: lexical gate on every open role, the judge rubric on a
+    small top slice, then the selection score. Writes user_score only; the owner's Job columns stay."""
+    _setup_logging()
+    from jobhunter import userscore
+
+    _echo(userscore.score_user(candidate_id, rubric=rubric, budget_s=budget) if candidate_id is not None
+          else userscore.score_all(rubric=rubric, budget_s=budget))
+
+
 schedule_app = typer.Typer(add_completion=False, help="The timetable (config schedule:) — launchd on the Mac, systemd on the Oracle VM; one machine at a time")
 app.add_typer(schedule_app, name="schedule")
 

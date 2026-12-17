@@ -61,6 +61,8 @@ CLEARED = (
     "email_check",        # 2026-10-30: per-address check-if-email-exists verdicts — the operator's
     "email_removed",      # 2026-12-05: the removed-address blocklist and its reasons — the operator's
     "contact_evidence",   # 2026-12-07 (P10.5): per-person evidence snippets — the operator's
+    "user_profile",       # 2026-12-15 (#103): each signed-in user's parsed resume — theirs alone
+    "user_score",         # 2026-12-15 (#103): each user's own fit scores — private to them
     "contact_identity",   # 2026-12-07 (P10.5): logins and addresses that name one human — never public
     "people_search",      # 2026-12-07 (P10.4): which company each people source searched, and when
     "kg_fts",             # 2026-12-11: the graph's full-text index (~25 MB), read only by `kg search` on his machine —

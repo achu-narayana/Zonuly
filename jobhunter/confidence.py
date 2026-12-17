@@ -371,8 +371,14 @@ def term_seniority(job: Job, key: str, w: float, exp) -> Term:
 
 
 # ZONULY ▸ scoring ▸ scoring · selection confidence ▸ confidence.term_skills(): Score the skills term by blending needs-brief stack coverage, lexical fit and the rubric score.
-def term_skills(job: Job, w: float, brief: dict, lexical: float | None) -> Term:
-    """Score the skills term by blending needs-brief stack coverage, lexical fit and the rubric score."""
+#: "not passed": read the value from the shared Job row (the owner's scores). Issue #103 passes a user's own.
+_UNSET: Any = object()
+
+
+def term_skills(job: Job, w: float, brief: dict, lexical: float | None, match: Any = _UNSET) -> Term:
+    """Score the skills term by blending needs-brief stack coverage, lexical fit and the rubric score.
+    `match` is the rubric score to use (issue #103: a user's own); not passed = the Job row's."""
+    match_score = job.match_score if match is _UNSET else match
     stated = brief.get("stated") or []
     tot = sum(n["weight"] for n in stated if n.get("skills"))
     got = sum(n["weight"] * (1 if n["status"] == "covered" else 0.5 if n["status"] == "partial" else 0)
@@ -388,9 +394,9 @@ def term_skills(job: Job, w: float, brief: dict, lexical: float | None) -> Term:
     if det is None and lex is None:
         return Term("skills", w, 0.3, "no stack named in the posting and no lexical score yet")
     v = det if lex is None else lex if det is None else 0.65 * det + 0.35 * lex
-    if job.match_score is not None:
-        v = 0.6 * v + 0.4 * (job.match_score / 100)
-        parts.append(f"rubric {job.match_score}")
+    if match_score is not None:
+        v = 0.6 * v + 0.4 * (match_score / 100)
+        parts.append(f"rubric {match_score}")
     have = sorted({s for n in stated if n["status"] == "covered" for s in n.get("evidence_skills") or n.get("covered_skills") or []})
     miss = sorted({s for n in stated for s in n.get("missing_skills") or []})
     why = "; ".join(parts)
@@ -679,15 +685,22 @@ def blockers_for(job: Job, company: Company | None, market: str, detail: dict, e
 
 # ZONULY ▸ scoring ▸ scoring · selection confidence ▸ confidence.compute(): The selection score for one role. Pure: everything it needs is passed in.
 def compute(job: Job, company: Company | None, *, ref: dict | None = None, brief: dict | None = None,
-            anywhere_roles: int = 0) -> Selection:
-    """The selection score for one role. Pure: everything it needs is passed in."""
+            anywhere_roles: int = 0, profile: dict | None = None, lexical: Any = _UNSET,
+            match: Any = _UNSET) -> Selection:
+    """The selection score for one role. Pure: everything it needs is passed in.
+
+    Issue #103: `profile`, `lexical` and `match` score the role for one user — the brief's gap
+    coverage is built against that profile, and the skills term reads that user's lexical fit and
+    rubric. Not passed, they are the owner's: profile/profile.json and the Job row's columns."""
     from jobhunter import needs as needs_mod
 
     market, detail = market_of(job, company)
     w = weights(market)
     exp = needs_mod.parse_experience(job.description)
     if brief is None:
-        brief = needs_mod.build_brief(job, company, context=None, synth=False)
+        brief = needs_mod.build_brief(job, company, context=None, synth=False, profile=profile)
+    lex = job.embed_sim if lexical is _UNSET else lexical
+    match_score = job.match_score if match is _UNSET else match
     ref = ref or {}
     restricted = remote_restriction(job) if market == "remote" else None
     terms: list[Term] = []
@@ -696,7 +709,7 @@ def compute(job: Job, company: Company | None, *, ref: dict | None = None, brief
         if key in ("fresher", "seniority"):
             terms.append(term_seniority(job, key, wt, exp))
         elif key == "skills":
-            terms.append(term_skills(job, wt, brief, job.embed_sim))
+            terms.append(term_skills(job, wt, brief, lex, match_score))
         elif key == "gap":
             terms.append(term_gap(wt, brief))
         elif key == "pay":
@@ -730,7 +743,7 @@ def compute(job: Job, company: Company | None, *, ref: dict | None = None, brief
     score = int(round(min(raw, cap) if cap is not None else raw))
     sel = Selection(market=market, score=score, raw=raw, band=band(score), terms=terms, blockers=blockers,
                     cap=cap, city=detail.get("city"))
-    if job.match_score is None:
+    if match_score is None:
         sel.notes.append("no judge rubric yet — skills from the dictionary and lexical fit only")
     return sel
 
@@ -973,27 +986,34 @@ def tick() -> dict:
 # ------------------------------------------------------------------ reading
 
 # ZONULY ▸ scraping · scoring ▸ scoring · selection confidence ▸ confidence.role_row(): Build the dashboard row for a scored role: job fields plus selection score, band and reasons.
-def role_row(job: Job, company: Company | None = None) -> dict:
-    """Build the dashboard row for a scored role: job fields plus selection score, band and reasons."""
+def role_row(job: Job, company: Company | None = None, user: Any = None) -> dict:
+    """Build the dashboard row for a scored role: job fields plus selection score, band and reasons.
+    `user` (a UserScore row, issue #103) puts that user's own score, band, reasons and rubric in place
+    of the shared row's, which are the owner's."""
+    src = user if user is not None else job
     why = {}
-    if job.selection_why:
+    if src.selection_why:
         try:
-            why = json.loads(job.selection_why)
+            why = json.loads(src.selection_why)
         except json.JSONDecodeError:
             why = {}
-    return {
+    row = {
         "id": job.id, "title": job.title, "company_id": job.company_id,
         "company_name": company.name if company else job.company_name,
         "location": job.location, "url": job.url, "source": job.source,
         "posted_at": job.posted_at.isoformat() if job.posted_at else None,
         "scraped_at": job.scraped_at.isoformat() if job.scraped_at else None,
         "salary_min_lpa": job.salary_min_lpa, "salary_max_lpa": job.salary_max_lpa, "salary_raw": job.salary_raw,
-        "market": job.selection_market, "score": job.selection_score, "band": job.selection_band,
-        "band_label": BAND_LABEL.get(job.selection_band or "", None), "city": why.get("city"),
+        "market": src.selection_market, "score": src.selection_score, "band": src.selection_band,
+        "band_label": BAND_LABEL.get(src.selection_band or "", None), "city": why.get("city"),
         "top_reasons": why.get("top_reasons") or [], "main_blocker": why.get("main_blocker"),
         "cap": why.get("cap"), "has_brief": bool(job.needs_brief), "synthesis": job.needs_synthesis,
-        "match_score": job.match_score, "remote_anywhere": job.remote_anywhere,
+        "match_score": src.match_score, "remote_anywhere": job.remote_anywhere,
     }
+    if user is not None:
+        row["personal"] = True          # scored against the signed-in user's own resume
+        row["synthesis"] = None         # the stored synthesis was written about the owner
+    return row
 
 
 # ZONULY ▸ scoring ▸ scoring · selection confidence ▸ confidence.distribution(): Summarize stored selection scores per market: count, bands and p50/p90/max (reads the job table).

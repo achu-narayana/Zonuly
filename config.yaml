@@ -128,6 +128,19 @@ matching:
   fit_prefilter: 0.02
   fit_prefilter_percentile: 70
   high_match_threshold: 65
+  # Issue #103 (2026-12-15): every signed-in user is scored against their OWN resume (jobhunter/userscore.py),
+  # into the user_score table; the owner (candidate 1) keeps the Job row's columns. Laya's abstention: a profile
+  # thinner than min_skills gets no score at all — "upload your resume" — never someone else's numbers.
+  per_user:
+    min_skills: 5              # distinct skills in the profile before any fit is shown (issue #105's bar)
+    pool: 1500                 # newest open roles read per user per run (the free lexical gate runs on all)
+    selection_top: 300         # roles past the user's own percentile gate that get a selection score
+    rubric_per_run: 10         # judge-rubric calls per user per run (OpenRouter :free); 0 = lexical + rules only
+    # 2026-12-17 (#104): after an upload or a correction the user is scored at once, in the background, where the
+    # profile is (the website, for a website upload)
+    rubric_after_upload: 0     # judge-rubric calls in that run; 0 = lexical + selection only (no model calls)
+    uploads_per_hour: 5        # each upload is one model call and one Stratus upload
+    uploads_per_day: 10
 targeting:
   # 2026-12-06 (master brief standing decisions 1–2, P7): global remote, pay first. The hard filter is
   # "can this company hire someone living in India?" (jobhunter/remote_policy.py). No sponsorship term.

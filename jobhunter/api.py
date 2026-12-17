@@ -180,7 +180,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 import yaml
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -190,7 +190,7 @@ from sqlmodel import col, func, select
 
 from jobhunter import CONFIG, ROOT, access, snapshot_cache
 from jobhunter.campaigns import router as campaigns_router
-from jobhunter.db import Company, Contact, Email, Job, Reply, get_session, init_db, utcnow
+from jobhunter.db import Company, Contact, Email, Job, Reply, UserScore, get_session, init_db, utcnow
 from jobhunter.outreach.routes import router as review_router
 from jobhunter.research.routes import router as research_router
 
@@ -303,6 +303,8 @@ app.add_middleware(GZipMiddleware, minimum_size=2048)
 app.include_router(__import__("jobhunter.accounts.routes", fromlist=["router"]).router)
 # Problem box: signed-in users report a problem, the admin works it -> /api/reports/* (jobhunter/accounts/reports.py)
 app.include_router(__import__("jobhunter.accounts.report_routes", fromlist=["router"]).router)
+# Resumes (#104): upload, correct and delete your own resume -> /api/auth/resume (jobhunter/accounts/resumes.py)
+app.include_router(__import__("jobhunter.accounts.resume_routes", fromlist=["router"]).router)
 # Web research / data acquisition (Agent Reach backends) -> /api/research/*
 app.include_router(research_router)
 # Campaign start -> n8n webhook (the email automation lives there) -> /api/campaigns/*
@@ -831,6 +833,74 @@ def _fresh_first(now=None):
     return case((func.coalesce(Job.posted_at, Job.first_seen_at) >= since, 0), else_=1)
 
 
+# ---------------------------------------------------------------- whose scores (issue #103)
+
+#: what a signed-in user with no usable profile sees instead of someone else's numbers
+UPLOAD_RESUME = "Upload your resume to see how well you fit"
+
+
+def _score_viewer(request: Request | None) -> tuple[str, int | None]:
+    """Whose scores this request sees (issue #103).
+
+        ("owner", None)   this machine with no sign-in, or an admin — the Job row's columns, as always
+        ("user", id)      a signed-in user: their own user_score rows; id None = no profile yet
+        ("anon", None)    the public site, not signed in — the shared columns, as before (the demo)
+    """
+    s = access.session_user(request.headers) if request is not None else None
+    if s and s.get("email") and str(s.get("uid") or "") not in ("", "internal", "local"):
+        from jobhunter import profiles
+        from jobhunter.accounts import reports
+
+        if str(s["email"]).lower() in reports.admins():
+            return "owner", None
+        from jobhunter.accounts import resumes
+
+        # #104: the database keeps profiles as a cache; after a restart the user's stored resume refills it
+        return "user", resumes.hydrate(str(s["uid"]), request=request)
+    return ("anon" if access.PUBLIC else "owner"), None
+
+
+def _needs_resume(cid: int | None) -> str | None:
+    """Why this user cannot be shown a fit score yet (Laya's abstention), or None when they can."""
+    from jobhunter import profiles
+
+    if cid is None:
+        return "no resume uploaded"
+    return profiles.thin(profiles.get(cid))
+
+
+def _user_scores(session, cid: int | None, job_ids) -> dict:
+    """This user's current (not stale) score rows for these jobs, by job id."""
+    ids = [i for i in job_ids if i]
+    if cid is None or not ids:
+        return {}
+    rows = session.exec(select(UserScore).where(UserScore.candidate_id == cid, col(UserScore.job_id).in_(ids),
+                                                col(UserScore.stale) == False)).all()  # noqa: E712
+    return {r.job_id: r for r in rows}
+
+
+def _personal_fit(d: dict, us) -> dict:
+    """Put one user's own fit numbers into a _job_dict (or blank them when they have none)."""
+    d.update({"match_score": None, "embed_sim": None, "reasons": [], "verdict": None, "breakdown": {},
+              "gaps": [], "personal": True})
+    if us is None:
+        return d
+    d["match_score"], d["embed_sim"] = us.match_score, us.lexical
+    if us.match_reasons:
+        try:
+            parsed = json.loads(us.match_reasons)
+            d.update(reasons=parsed.get("reasons", []), verdict=parsed.get("verdict"),
+                     breakdown=parsed.get("breakdown", {}))
+        except json.JSONDecodeError:
+            pass
+    if us.skill_gaps:
+        try:
+            d["gaps"] = json.loads(us.skill_gaps)
+        except json.JSONDecodeError:
+            d["gaps"] = [us.skill_gaps]
+    return d
+
+
 @app.get("/api/jobs")
 def list_jobs(
     q: str | None = None,
@@ -843,12 +913,21 @@ def list_jobs(
     include_closed: bool = False,
     limit: int = Query(50, le=500),
     offset: int = 0,
+    request: Request = None,
 ) -> dict:
     """GET /api/jobs — list jobs with filters (text, status, source, score, pay, remote),
     sorted and paginated; returns total and items. Closed roles (the freshness poll) are left out
-    unless include_closed; new-today roles come first."""
+    unless include_closed; new-today roles come first.
+
+    Issue #103: a signed-in user sees their OWN fit (match score, lexical fit, reasons, gaps) — sorted
+    and filtered on it — or none at all with `needs_resume` until their profile can be scored."""
+    who, cid = _score_viewer(request)
+    personal = who == "user"
     with get_session() as session:
         stmt = select(Job)
+        if personal:
+            stmt = stmt.outerjoin(UserScore, (UserScore.job_id == Job.id) & (UserScore.candidate_id == (cid or -1))
+                                  & (col(UserScore.stale) == False))  # noqa: E712
         if not include_closed:
             stmt = stmt.where(col(Job.closed_at).is_(None))
         if status:
@@ -856,7 +935,7 @@ def list_jobs(
         if source:
             stmt = stmt.where(Job.source == source)
         if min_score is not None:
-            stmt = stmt.where(col(Job.match_score) >= min_score)
+            stmt = stmt.where(col(UserScore.match_score if personal else Job.match_score) >= min_score)
         if min_lpa is not None:
             stmt = stmt.where(col(Job.salary_max_lpa) >= min_lpa)
         if remote is not None:
@@ -868,13 +947,21 @@ def list_jobs(
         total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
 
         order = {
-            "score": col(Job.match_score).desc(),
+            "score": col(UserScore.match_score if personal else Job.match_score).desc(),
             "salary": col(Job.salary_max_lpa).desc(),
             "recent": col(Job.scraped_at).desc(),
-            "similarity": col(Job.embed_sim).desc(),
+            "similarity": col(UserScore.lexical if personal else Job.embed_sim).desc(),
         }[sort]
         rows = session.exec(stmt.order_by(_fresh_first(), order).offset(offset).limit(limit)).all()
-        return {"total": total, "items": [_job_dict(j) for j in rows]}
+        if not personal:
+            return {"total": total, "items": [_job_dict(j) for j in rows]}
+        need = _needs_resume(cid)
+        mine = {} if need else _user_scores(session, cid, [j.id for j in rows])
+        out = {"total": total, "items": [_personal_fit(_job_dict(j), mine.get(j.id)) for j in rows],
+               "personal": True}
+        if need:
+            out.update(needs_resume=True, reason=need, message=UPLOAD_RESUME)
+        return out
 
 
 # ---------------------------------------------------------------- public job pages (search engines, no sign-in)
@@ -921,13 +1008,20 @@ def public_sitemap() -> dict:
 
 # ZONULY ▸ api route GET /api/jobs/{job_id} · enrichment · people search · referrers ▸ api · fastapi controllers ▸ api.get_job(): GET /api/jobs/{job_id} — one job with its description, company and contacts; 404 if missi…
 @app.get("/api/jobs/{job_id}")
-def get_job(job_id: int) -> dict:
-    """GET /api/jobs/{job_id} — one job with its description, company and contacts; 404 if missing."""
+def get_job(job_id: int, request: Request = None) -> dict:
+    """GET /api/jobs/{job_id} — one job with its description, company and contacts; 404 if missing.
+    A signed-in user (issue #103) sees their own fit on it, or none and needs_resume."""
     with get_session() as session:
         job = session.get(Job, job_id)
         if job is None:
             raise HTTPException(404, "job not found")
         data = _job_dict(job, full=True)
+        who, cid = _score_viewer(request)
+        if who == "user":
+            need = _needs_resume(cid)
+            _personal_fit(data, None if need else _user_scores(session, cid, [job.id]).get(job.id))
+            if need:
+                data.update(needs_resume=True, reason=need, message=UPLOAD_RESUME)
         contacts = []
         if job.company_id:
             company = session.get(Company, job.company_id)
@@ -1304,12 +1398,20 @@ def list_roles(
     include_closed: bool = False,
     limit: int = Query(50, le=500),
     offset: int = 0,
+    request: Request = None,
 ) -> dict:
     """Roles by the odds of getting selected (confidence.py): score, band, the top three
     reasons and the main blocker. `band` is one or more of high,medium,low,long_shot.
-    Closed roles are left out unless include_closed; new-today roles come first (P1)."""
+    Closed roles are left out unless include_closed; new-today roles come first (P1).
+
+    Issue #103: a signed-in user gets Best bets ranked against their OWN resume (user_score), or —
+    with no usable profile — no list and `needs_resume`, never the owner's ranking."""
     from jobhunter import confidence
 
+    who, cid = _score_viewer(request)
+    if who == "user":
+        return _user_roles(cid, sort=sort, market=market, band=band, q=q, include_closed=include_closed,
+                           limit=limit, offset=offset)
     with get_session() as session:
         stmt = select(Job).where(col(Job.selection_score).is_not(None))
         if not include_closed:
@@ -1337,11 +1439,57 @@ def list_roles(
                 "items": [confidence.role_row(j, comps.get(j.company_id)) for j in rows]}
 
 
+def _user_roles(cid: int | None, *, sort: str, market: str, band: str | None, q: str | None,
+                include_closed: bool, limit: int, offset: int) -> dict:
+    """Best bets for one signed-in user, from their own user_score rows (issue #103)."""
+    from jobhunter import confidence
+
+    empty = {"total": 0, "counts": {}, "bands": confidence.BANDS, "items": [], "personal": True}
+    need = _needs_resume(cid)
+    if need:
+        return {**empty, "needs_resume": True, "reason": need, "message": UPLOAD_RESUME}
+    with get_session() as session:
+        base = (select(Job, UserScore).join(UserScore, UserScore.job_id == Job.id)
+                .where(UserScore.candidate_id == cid, col(UserScore.stale) == False,  # noqa: E712
+                       col(UserScore.selection_score).is_not(None)))
+        stmt = base
+        if not include_closed:
+            stmt = stmt.where(col(Job.closed_at).is_(None))
+        if market != "all":
+            stmt = stmt.where(UserScore.selection_market == market)
+        if band:
+            stmt = stmt.where(col(UserScore.selection_band).in_([b.strip() for b in band.split(",") if b.strip()]))
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(col(Job.title).like(like) | col(Job.company_name).like(like))
+        total = session.exec(select(func.count()).select_from(stmt.subquery())).one()
+        if not total and session.exec(base.limit(1)).first() is None:
+            # a profile that can be scored, not scored yet: say so rather than show an empty board
+            return {**empty, "scoring_pending": True,
+                    "message": "Your resume is in. Your scores appear after the next scoring run."}
+        order = {"selection": (col(UserScore.selection_score).desc(), col(Job.id)),
+                 "recent": (col(Job.scraped_at).desc(),),
+                 "match": (col(UserScore.match_score).desc(), col(UserScore.selection_score).desc())}[sort]
+        rows = session.exec(stmt.order_by(_fresh_first(), *order).offset(offset).limit(limit)).all()
+        cids = {j.company_id for j, _ in rows if j.company_id}
+        comps = {c.id: c for c in session.exec(select(Company).where(col(Company.id).in_(cids))).all()} if cids else {}
+        counts: dict[str, dict[str, int]] = {}
+        for m, b, n in session.exec(select(UserScore.selection_market, UserScore.selection_band, func.count())
+                                    .where(UserScore.candidate_id == cid, col(UserScore.stale) == False,  # noqa: E712
+                                           col(UserScore.selection_score).is_not(None))
+                                    .group_by(UserScore.selection_market, UserScore.selection_band)).all():
+            counts.setdefault(m or "-", {})[b or "-"] = n
+        return {"total": total, "counts": counts, "bands": confidence.BANDS, "personal": True,
+                "items": [confidence.role_row(j, comps.get(j.company_id), user=u) for j, u in rows]}
+
+
 # ZONULY ▸ api route GET /api/roles/{job_id}/brief ▸ api · fastapi controllers ▸ api.role_brief(): The full selection breakdown and the needs brief for one role. A role with no stored
 @app.get("/api/roles/{job_id}/brief")
-def role_brief(job_id: int) -> dict:
+def role_brief(job_id: int, request: Request = None) -> dict:
     """The full selection breakdown and the needs brief for one role. A role with no stored
-    brief gets a deterministic one built now (no network, no model), marked stored=false."""
+    brief gets a deterministic one built now (no network, no model), marked stored=false.
+    A signed-in user (issue #103) sees their own selection and a brief mapped against their own
+    resume; with no usable resume, the role and needs_resume — never the owner's numbers."""
     from jobhunter import confidence, needs
 
     with get_session() as session:
@@ -1349,6 +1497,28 @@ def role_brief(job_id: int) -> dict:
         if job is None:
             raise HTTPException(404, "job not found")
         company = session.get(Company, job.company_id) if job.company_id else None
+        viewer, cid = _score_viewer(request)
+        if viewer == "user":
+            from jobhunter import profiles
+
+            need = _needs_resume(cid)
+            us = None if need else _user_scores(session, cid, [job.id]).get(job.id)
+            role = confidence.role_row(job, company, user=us) if us is not None else {
+                **confidence.role_row(job, company), "market": None, "score": None, "band": None,
+                "band_label": None, "top_reasons": [], "main_blocker": None, "cap": None,
+                "match_score": None, "synthesis": None, "personal": True}
+            out = {"role": role, "selection": None, "brief": None, "brief_at": None, "personal": True}
+            if need:
+                return {**out, "needs_resume": True, "reason": need, "message": UPLOAD_RESUME}
+            if us is not None and us.selection_why:
+                try:
+                    out["selection"] = json.loads(us.selection_why)
+                except json.JSONDecodeError:
+                    pass
+            out["brief"] = needs.brief_for(job, company, profile=profiles.get(cid))
+            if us is None:
+                out["scoring_pending"] = True
+            return out
         selection = None
         if job.selection_why:
             try:

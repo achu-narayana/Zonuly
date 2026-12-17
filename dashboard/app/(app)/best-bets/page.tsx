@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { useApi, type RolesPage, type SelectionBand } from "@/lib/api";
+import { PersonalNote } from "@/components/personal-note";
 import { lpa } from "@/lib/utils";
 import { PageHead } from "@/components/shell";
 import { BAND_LABEL, BandChip } from "@/components/selection";
@@ -87,6 +88,7 @@ function RolesView() {
 
   return (
     <>
+      <PersonalNote data={data} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="Market" className="inline-flex rounded-sm border border-line p-0.5">
           {MARKETS.map((m) => (
